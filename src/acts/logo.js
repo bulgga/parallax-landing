@@ -207,7 +207,8 @@ export function createLogo({ scene, reduced }) {
   const beads = [A, C[0], C[1]].map((p) => {
     // 3번(빛만 남는 로고)은 유리 껍질 없이 세 원 모두 빛 덩어리입니다.
     const mesh = new THREE.Mesh(sphereGeo, VARIANT === 3 ? coreMat : glass);
-    const inner = new THREE.Mesh(sphereGeo, coreMat);
+    // 마지막 화면에서 구슬마다 따로 켜고 끌 수 있게 속 빛 재질을 하나씩 둡니다.
+    const inner = new THREE.Mesh(sphereGeo, coreMat.clone());
     inner.scale.setScalar(0.5);
     mesh.add(inner);
     mesh.position.set(p.x, p.y, VARIANT === 3 ? 0 : 0.2);
@@ -219,8 +220,10 @@ export function createLogo({ scene, reduced }) {
     const light = new THREE.PointLight('#ffd3a0', 0, 3.2, 2);
     light.position.set(p.x, p.y - 0.1, 0.95);
     group.add(mesh, halo, core, light);
-    return { mesh, halo, core, light };
+    return { mesh, halo, core, light, inner };
   });
+  // 마지막 화면의 구슬 켜짐 정도(0~1). 고른 카드에서 빛 구슬이 날아와 닿으면 1이 됩니다.
+  const endLit = [1, 1, 1];
 
   // 시선을 구슬과 같은 유리로 만드는 시안: 구슬 사이를 잇는 유리관(neon은 속에 가는 빛 심지)
   const tubes = [];
@@ -313,6 +316,7 @@ export function createLogo({ scene, reduced }) {
   };
   let sway = 0;
   let swayX = 0;
+  const tmpScale = new THREE.Vector3();
 
   return {
     group,
@@ -320,6 +324,13 @@ export function createLogo({ scene, reduced }) {
     variant: VARIANT,
     fitH: VARIANT === 1 ? 8.4 : 6.2,
     fitWP: VARIANT === 1 ? 8.6 : 6.2,
+    endLit,
+    // 구슬 i의 장면 속 위치와 반지름
+    beadWorld(i, out) {
+      const m = beads[i].mesh;
+      m.getWorldPosition(out);
+      return m.getWorldScale(tmpScale).x;
+    },
     restart() {
       introT = -0.6;
       skipping = false;
@@ -349,7 +360,8 @@ export function createLogo({ scene, reduced }) {
       intro.glint = 1 - easeIO(clamp((it - SOLID0 + 0.1) / 1.3));
 
       // 첫 화면(또는 마지막 화면)의 글과 함께 위아래로 움직여, 다른 구간과 겹치지 않습니다.
-      const sh = intro.active ? 0 : Math.abs(shift.hero) <= Math.abs(shift.cta) ? shift.hero : shift.cta;
+      const atEnd = !intro.active && Math.abs(shift.hero) > Math.abs(shift.cta);
+      const sh = intro.active ? 0 : atEnd ? shift.cta : shift.hero;
       const vis = intro.active || Math.abs(sh) < 1.05 ? 1 : 0;
       group.visible = vis > 0.01;
       group.position.y = -sh * viewH;
@@ -398,7 +410,8 @@ export function createLogo({ scene, reduced }) {
       // 아래 두 구슬은 로고가 굳을 때 함께 켜집니다. 완성 뒤에는 세 구슬이 똑같이 빛납니다.
       const lowEmber = ramp(it, SOLID0 - 0.4, SOLID0 + 0.2);
       beads.forEach((b, i) => {
-        const em = i === 0 ? ember : lowEmber;
+        const lit = atEnd ? endLit[i] : 1;
+        const em = (i === 0 ? ember : lowEmber) * lit;
         const fl = i === 0 ? flash : 0;
         b.mesh.scale.setScalar(Math.max(1e-4, ar));
         b.mesh.visible = it > SOLID0 - 0.3;
@@ -419,6 +432,10 @@ export function createLogo({ scene, reduced }) {
         }
       }
       coreMat.color.setRGB(1, 0.95, 0.86).multiplyScalar((VARIANT === 3 ? 1.35 : 0.85) + flash * 2 + (1 - solid) * 1.5);
+      beads.forEach((b, i) => {
+        const lit = atEnd ? endLit[i] : 1;
+        b.inner.material.color.copy(coreMat.color).multiplyScalar(0.12 + 0.88 * lit);
+      });
       backlight.material.opacity = 0.3 * solid * vis;
 
       // ---- 빛 선 ----

@@ -579,6 +579,16 @@ export function createPack({ onState, onReveal }) {
       else if (h.c === chosen) window.open(SIGNUP_URL, '_blank', 'noopener');
       return true;
     },
+    // 고른 카드 앞면에 그려진 표시의 세 점(꼭짓점, 왼쪽 아래, 오른쪽 아래)의 장면 속 위치와 점 반지름.
+    // 고르기 전이면 null을 돌려줍니다.
+    markPoints(out) {
+      if (state !== 'done' || !chosen) return null;
+      const P = [[200, 130], [116, 298], [284, 298]];
+      P.forEach(([px, py], i) => {
+        chosen.g.localToWorld(out[i].set((px / 400 - 0.5) * CARD_W, (0.5 - py / 560) * CARD_H, THICK / 2 + 0.01));
+      });
+      return (21 / 400) * CARD_W * chosen.g.scale.x;
+    },
     // 고른 카드가 화면에서 차지하는 영역(키보드용 가입 링크를 그 위에 겹칩니다)
     chosenRect(project) {
       if (state !== 'done' || !chosen) return null;

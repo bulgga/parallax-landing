@@ -7,6 +7,7 @@ import { createPack } from './acts/pack.js';
 import { createFlow, FEATURED } from './acts/flow.js';
 import { iconSVG } from './icons.js';
 import { createPieces } from './acts/pieces.js';
+import { createEnding } from './acts/ending.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -125,6 +126,8 @@ const acts = [
 ];
 scene.add(pack.group);
 const logo = createLogo({ scene, reduced });
+// 고른 카드의 표시가 빛 구슬이 되어 마지막 로고로 돌아가는 끝맺음
+const ending = createEnding({ scene, pack, logo, reduced });
 acts[0].camera.fitH = logo.fitH;
 acts[0].camera.fitWP = logo.fitWP;
 acts[acts.length - 1].camera.fitH = logo.fitH + 0.7;
@@ -442,6 +445,7 @@ function tick(now) {
   flow.update(ctx);
   pieces.update(ctx);
   pack.update(ctx);
+  ending.update(ctx);
   // 키보드로도 고른 카드(가입 버튼)를 누를 수 있게, 보이지 않는 링크를 카드 위에 겹칩니다.
   if (!cardLink.hidden) {
     const rc = pack.chosenRect(project);
