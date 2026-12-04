@@ -396,20 +396,16 @@ function measuredRender() {
     // 방금 올린 단계에서 바로 버거워졌다면 그 단계가 이 기기의 한계이므로 상한을 낮춥니다.
     // 그렇지 않으면 상한은 그대로 두어, 장면이 가벼워지면 원래 해상도까지 되돌아갈 수 있게 합니다.
     if (clock - perf.raisedAt < 12) prCeil = r2(Math.max(PR_MIN, prNow - 0.1));
-    prNow = r2(Math.max(PR_MIN, prNow - (avg > 24 ? 0.25 : 0.1)));
+    // 조금씩 여러 번 내리면 깜빡임도 여러 번이므로, 한 번에 넉넉히 내립니다.
+    prNow = r2(Math.max(PR_MIN, prNow - (avg > 24 ? 0.5 : 0.25)));
     perf.next = clock + 1;
     pending.pr = true;
     return;
   }
   perf.slow = 0;
-  if (avg < 10 && prNow < prCeil) {
-    if (++perf.good >= 3) {
-      prNow = r2(Math.min(prCeil, prNow + 0.1));
-      perf.good = 0;
-      perf.raisedAt = clock;
-      pending.pr = true;
-    }
-  } else perf.good = 0;
+  // 다시 올리지 않습니다: 올렸다 내렸다를 되풀이하면 그때마다 캔버스와 후처리 버퍼를 새로 만들어
+  // 화면이 깜빡입니다. 한 번 내린 해상도는 유지하고, 측정 간격도 넉넉히 둡니다.
+  perf.next = clock + 6;
 }
 
 // 해상도 배율만 바꿉니다: 화면 크기와 무관한 배경 굽기는 건너뜁니다.
@@ -727,7 +723,16 @@ function tick(now) {
   logo.update(ctx);
   if (logo.intro.active && scrollY > 40) logo.finish();
   document.body.classList.toggle('intro', !logo.intro.ui);
-  afterimage.enabled = logo.intro.afterimage > 0.01;
+  const aiOn = logo.intro.afterimage > 0.01;
+  // 다시 켜질 때 예전에 남은 프레임이 섞여 번쩍이지 않게 잔상 버퍼를 비웁니다.
+  if (aiOn && !afterimage.enabled) {
+    for (const rt of [afterimage.textureComp, afterimage.textureOld]) {
+      renderer.setRenderTarget(rt);
+      renderer.clear();
+    }
+    renderer.setRenderTarget(null);
+  }
+  afterimage.enabled = aiOn;
   afterimage.uniforms.damp.value = logo.intro.afterimage;
   scene.environmentRotation.y = pointer.sx * 0.06;
   flow.update(ctx);
