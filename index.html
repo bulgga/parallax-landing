@@ -8,26 +8,40 @@
     <meta property="og:title" content="Parallax — 하나의 진실, 여러 개의 시선" />
     <meta property="og:description" content="두 자리에서 바라보면 진짜 위치가 보입니다. 여러 AI의 시선으로 하나의 답을 찾는 Parallax 비공식 소개." />
     <meta name="theme-color" content="#05060a" />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='5' fill='%23ffc86b'/%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%23ffc86b' stroke-width='1.5'/%3E%3C/svg%3E" />
+    <style>
+      /* 스크립트가 뜨기 전에는 아무것도 보이지 않게: 어둠에서 로고가 그려지며 사이트가 시작됩니다. */
+      html, body { background: #05060a; margin: 0; }
+      body.intro .top, body.intro .dots, body.intro main, body.intro #labels { opacity: 0; pointer-events: none; }
+    </style>
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" href="/icon-64.png" type="image/png" sizes="64x64" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&display=swap" />
   </head>
-  <body>
+  <body class="intro">
     <canvas id="scene" aria-hidden="true"></canvas>
+    <div class="grain" aria-hidden="true"></div>
     <div id="labels" aria-hidden="true"></div>
 
     <header class="top">
-      <a class="mark" href="#hero" aria-label="맨 위로">
-        <span class="dot"></span>parallax<span class="tag">비공식 소개</span>
-      </a>
-      <a class="top-cta" href="https://parallax.kr" target="_blank" rel="noopener">시작하기 ↗</a>
+      <div class="bar">
+        <a class="brand" href="#hero" aria-label="맨 위로">
+          <img class="brand-mark" src="/icon-64.png" alt="" width="26" height="26" />
+          <span class="brand-name">Parallax</span>
+        </a>
+        <span class="brand-note">비공식 소개 페이지</span>
+        <a class="top-cta" href="https://parallax.kr" target="_blank" rel="noopener">시작하기 <span aria-hidden="true">→</span></a>
+      </div>
     </header>
 
     <nav class="dots" aria-label="구간 이동">
       <button data-go="hero" aria-label="처음"></button>
-      <button data-go="concept" aria-label="시차"></button>
-      <button data-go="chat" aria-label="교차 검증"></button>
-      <button data-go="stars" aria-label="서비스 별자리"></button>
-      <button data-go="cards" aria-label="계정 하나"></button>
+      <button data-go="flow" aria-label="대표 서비스"></button>
+      <button data-go="pieces" aria-label="나머지 서비스"></button>
+      <button data-go="pack" aria-label="가입 선물"></button>
       <button data-go="cta" aria-label="시작하기"></button>
     </nav>
 
@@ -35,115 +49,88 @@
       <section id="hero" class="act" data-act="hero" style="--h: 170vh">
         <div class="stage">
           <div class="panel panel-center">
-            <p class="eyebrow">Parallax AI · AI 워크스페이스</p>
-            <h1>하나의 진실,<br />여러 개의 시선.</h1>
-            <p class="lead">질문 하나를 여러 AI가 각자의 자리에서 바라보고 서로 검증합니다. 그렇게 흔들리지 않는 답이 남습니다.</p>
-            <p class="hint">
-              <span class="only-fine">마우스를 움직여 보세요. 가운데 별만 제자리에 있습니다.</span>
-              <span class="only-touch">화면을 좌우로 끌어 보세요. 가운데 별만 제자리에 있습니다.</span>
-            </p>
+            <p class="kicker"><i aria-hidden="true"></i><b>Parallax AI</b></p>
+            <h1><span class="grad">하나의 진실,</span> <span class="grad dim">여러 개의 시선.</span></h1>
+            <p class="lead">묻고, 만들고, 내보내는 AI 서비스 서른여덟 개를 계정 하나로.</p>
+            <div class="cta-row hero-row">
+              <a class="solid light" href="https://parallax.kr" target="_blank" rel="noopener">Parallax 시작하기 <span aria-hidden="true">→</span></a>
+              <a class="ghost" href="#flow" data-jump="flow">서비스 둘러보기</a>
+            </div>
             <button class="ghost" id="tilt" hidden>폰을 기울여서 보기</button>
           </div>
           <div class="scroll-cue" aria-hidden="true"><span></span>스크롤</div>
         </div>
       </section>
 
-      <section id="concept" class="act" data-act="concept" style="--h: 300vh">
+      <section id="flow" class="act show" data-act="flow" style="--h: 420vh">
         <div class="stage">
-          <div class="panel">
-            <p class="eyebrow">01 · 시차, parallax</p>
+          <div class="panel show-panel">
+            <div class="steps">
+              <div class="step" style="--hue: #8fb7ff">
+                <p class="eyebrow"><i></i>02 · 묻기<small>Parallax Chat</small></p>
+                <h2><span class="grad">물으면, 여럿이</span> <br /><span class="grad dim">답하고 서로 확인합니다.</span></h2>
+                <p class="show-body">AI 하나의 답은 그럴듯해도 틀릴 수 있습니다. 같은 질문을 여러 모델에 던져 답을 맞대어 보면, 어긋난 답이 드러나고 바로잡힙니다.</p>
+                <div class="flow-act"><button class="ghost" data-flow="next">다른 질문 던지기 ↻</button></div>
+                <a class="feature" href="https://parallax.kr" target="_blank" rel="noopener"><span class="ic" data-icon="chat"></span><span class="txt"><b>Parallax Chat</b><small>parallax.kr</small></span><span class="go">열기 ↗</span></a>
+              </div>
+              <div class="step" style="--hue: #ff9fc6">
+                <p class="eyebrow"><i></i>03 · 만들기<small>Parallax Zero</small></p>
+                <h2><span class="grad">확인된 답이</span> <br /><span class="grad dim">그대로 사이트가 됩니다.</span></h2>
+                <p class="show-body">방금 확인한 답을 말로 건네면, 화면 조각이 맞춰져 바로 열리는 웹사이트가 됩니다. 코드를 몰라도 됩니다.</p>
+                <div class="flow-act themes" role="group" aria-label="사이트 분위기">
+                  <button class="on" data-theme="0" aria-label="밤하늘" style="--c: #8fb7ff"></button>
+                  <button data-theme="1" aria-label="노을" style="--c: #ff7fb6"></button>
+                  <button data-theme="2" aria-label="모래" style="--c: #ffc86b"></button>
+                  <span>분위기 바꿔 보기</span>
+                </div>
+                <a class="feature" href="https://p0.parallax.kr" target="_blank" rel="noopener"><span class="ic" data-icon="zero"></span><span class="txt"><b>Parallax Zero</b><small>p0.parallax.kr</small></span><span class="go">열기 ↗</span></a>
+              </div>
+              <div class="step" style="--hue: #7fe8c0">
+                <p class="eyebrow"><i></i>04 · 내보내기<small>Cloud</small></p>
+                <h2><span class="grad">만든 것이</span> <br /><span class="grad dim">세상에 나갑니다.</span></h2>
+                <p class="show-body">올리는 순간 공개 주소가 생기고 방문자가 들어옵니다. 새 버전에 문제가 생겨도 한 번에 이전 버전으로 돌아갑니다.</p>
+                <div class="flow-act"><button class="ghost" data-flow="rollback">문제 생긴 v3 되돌려 보기 ↺</button></div>
+                <a class="feature" href="https://cloud.parallax.kr" target="_blank" rel="noopener"><span class="ic" data-icon="cloud"></span><span class="txt"><b>Cloud</b><small>cloud.parallax.kr</small></span><span class="go">열기 ↗</span></a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="pieces" class="act" data-act="pieces" style="--h: 280vh">
+        <div class="stage">
+          <div class="panel panel-center pieces-panel">
+            <p class="eyebrow">05 · 나머지 서른다섯</p>
             <div class="steps">
               <div class="step">
-                <h2>한 자리에서는<br />알 수 없습니다.</h2>
-                <p>모델 A의 자리에서 보면 별은 저 뒤 성도의 어딘가에 붙어 보입니다. 그게 진짜 위치인지, 시선 하나로는 가릴 수 없습니다.</p>
+                <h2><span class="grad">흩어진 조각들,</span> <br /><span class="grad dim">시점을 옮겨 보세요.</span></h2>
+                <p class="lead">Parallax에는 서비스가 서른다섯 개 더 있습니다. 지금 자리에서는 제각각 떠 있는 조각처럼 보입니다.</p>
               </div>
               <div class="step">
-                <h2>다른 자리에서<br />한 번 더.</h2>
-                <p>모델 B의 자리로 옮기면 같은 별이 성도 위 다른 곳에 보입니다. 보는 자리에 따라 어긋나는 이 차이가 시차입니다.</p>
-              </div>
-              <div class="step">
-                <h2>두 시선이 만나는 곳이<br />진짜입니다.</h2>
-                <p>천문학자는 이렇게 별까지의 거리를 잽니다. Parallax는 같은 방법으로 AI의 답을 확인합니다.</p>
+                <h2><span class="grad">제자리에서 보면,</span> <br /><span class="grad dim">모두 하나입니다.</span></h2>
+                <p class="lead">계정 하나, 크레딧 지갑 하나로 모두 이어집니다. <span class="only-fine">조각에 마우스를 올리면 설명이, 누르면 그 서비스가 열립니다.</span><span class="only-touch">조각을 누르면 설명이, 한 번 더 누르면 그 서비스가 열립니다.</span></p>
               </div>
             </div>
-            <p class="hint">흰 관측점을 좌우로 끌어 보세요. 진짜 별은 움직이지 않습니다.</p>
+            <a class="ghost piece-next" href="#pack" data-jump="pack">마지막 선물 받으러 가기 ↓</a>
           </div>
         </div>
       </section>
 
-      <section id="chat" class="act" data-act="chat" style="--h: 300vh">
+      <section id="pack" class="act" data-act="pack" data-state="idle" style="--h: 240vh">
         <div class="stage">
-          <div class="panel">
-            <p class="eyebrow">02 · 교차 검증</p>
-            <div class="chatbox" aria-label="교차 검증 예시">
-              <div class="q">에베레스트산의 공식 높이는?</div>
-              <ul class="answers">
-                <li><span>모델 1</span><b>8,848.86 m</b></li>
-                <li><span>모델 2</span><b>8,848.86 m</b></li>
-                <li class="wrong"><span>모델 3</span><b><s>8,848 m</s><em>8,848.86 m</em></b></li>
-                <li><span>모델 4</span><b>8,848.86 m</b></li>
-              </ul>
-              <p class="verdict">2020년 공동 재측정값으로 일치</p>
-            </div>
-            <div class="steps">
-              <div class="step">
-                <h2>질문은 한 번.</h2>
-                <p>ChatGPT, Claude, Gemini, Grok처럼 서로 다른 최신 모델에 같은 질문이 동시에 갑니다. 답은 한 화면에 나란히 놓입니다.</p>
-              </div>
-              <div class="step">
-                <h2>어긋난 답이<br />드러납니다.</h2>
-                <p>한 모델만 예전 측정값을 말합니다. 답을 하나만 봤다면 그냥 지나쳤을 차이입니다.</p>
-              </div>
-              <div class="step">
-                <h2>서로 맞대 보고,<br />하나로.</h2>
-                <p>주장마다 다른 모델의 답과 맞대 봅니다. 엇갈림은 확인할 신호가 되고, 근거가 있는 답 하나로 모입니다.</p>
+          <div class="panel pack-panel">
+            <p class="eyebrow">06 · 가입 선물</p>
+            <div class="pack-intro">
+              <h2>끝까지 봐 주셔서,<br />작은 선물 하나.</h2>
+              <p class="hint" id="pack-hint">팩을 눌러서 열어 보세요.</p>
+              <div class="pack-row">
+                <button class="solid" id="pack-btn" disabled>팩 준비 중</button>
               </div>
             </div>
-            <p class="fine">모델 이름과 답은 교차 검증을 설명하기 위한 예시입니다.</p>
-          </div>
-        </div>
-      </section>
-
-      <section id="stars" class="act" data-act="stars" style="--h: 300vh">
-        <div class="stage">
-          <div class="panel">
-            <p class="eyebrow">03 · 서른여덟 개의 별</p>
-            <h2>어디에<br />서 있나요?</h2>
-            <p>계정 하나로 38개 서비스를 씁니다. 내 자리를 고르면 필요한 별이 앞으로 나와 둘러섭니다.</p>
-            <div class="chips" role="group" aria-label="내 자리 고르기">
-              <button data-persona="all" aria-pressed="true">전체</button>
-              <button data-persona="dev" aria-pressed="false">개발자</button>
-              <button data-persona="creator" aria-pressed="false">창작자</button>
-              <button data-persona="biz" aria-pressed="false">사업자</button>
-              <button data-persona="research" aria-pressed="false">연구자</button>
-              <button data-persona="me" aria-pressed="false">나를 위해</button>
+            <div class="offer" aria-live="polite">
+              <h2>지금 가입하면<br /><span class="gold">$5 상당의 크레딧</span> 제공!</h2>
+              <p>카드를 누르면 바로 가입 페이지로 이동해요. 계정 하나로 Parallax의 모든 서비스를 써 보세요.</p>
             </div>
-            <p class="persona-line" id="persona-line">38개 서비스가 여섯 별자리로 흩어져 있습니다.</p>
-            <div class="svc-card" id="svc-card">
-              <p class="svc-empty">별을 눌러 보세요.</p>
-              <div class="svc-body" hidden>
-                <p class="svc-cat" id="svc-cat"></p>
-                <h3 id="svc-name"></h3>
-                <p id="svc-desc"></p>
-                <a id="svc-link" target="_blank" rel="noopener">열어 보기 ↗</a>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section id="cards" class="act" data-act="cards" style="--h: 260vh">
-        <div class="stage">
-          <div class="panel">
-            <p class="eyebrow">04 · 계정 하나</p>
-            <h2>서른여덟 장을,<br />한 계정에.</h2>
-            <p>요금제 하나, 크레딧 지갑 하나로 모든 서비스를 씁니다. 쏟아진 카드는 손으로 밀고 튕겨 볼 수 있습니다.</p>
-            <p class="hint">
-              <span class="only-fine">마우스로 카드를 밀고, 눌러서 튕겨 보세요.</span>
-              <span class="only-touch">카드를 톡 눌러 튕겨 보세요.</span>
-            </p>
-            <p class="card-pick" id="card-pick" aria-live="polite"></p>
-            <button class="ghost" id="pour">다시 쏟기</button>
           </div>
         </div>
       </section>
@@ -151,21 +138,22 @@
       <section id="cta" class="act" data-act="cta" style="--h: 130vh">
         <div class="stage">
           <div class="panel panel-center">
-            <p class="eyebrow">Parallax AI</p>
-            <h2 class="big">어디에 서 있든,<br />진짜는 하나.</h2>
+            <p class="serif-line">Wherever you stand, the <em>truth</em> holds.</p>
+            <h2 class="big"><span class="grad">어디에 서 있든,</span><br /> <span class="grad dim">진짜는 하나.</span></h2>
             <p class="lead">더 깊이 묻고, 여러 시선으로 확인하세요.</p>
             <div class="cta-row">
-              <a class="solid" href="https://parallax.kr" target="_blank" rel="noopener">Parallax 시작하기 ↗</a>
+              <a class="solid light" href="https://parallax.kr" target="_blank" rel="noopener">Parallax 시작하기 <span aria-hidden="true">→</span></a>
               <a class="ghost" href="https://parallax.kr/en/about" target="_blank" rel="noopener">모든 서비스 보기 ↗</a>
             </div>
           </div>
           <footer class="credits">
             <p>제1회 Parallax 해커톤(랜딩톤) 출품작으로 만든 <b>비공식</b> 소개 페이지입니다. Parallax와 각 서비스의 이름·상표에 대한 권리는 Parallax에 있습니다.</p>
-            <p>그래픽과 카드는 모두 코드로 그렸습니다. 글꼴 Pretendard(SIL OFL 1.1) · three.js(MIT) · cannon-es(MIT)</p>
+            <p>그래픽과 카드는 모두 코드로 그렸습니다. 글꼴 Pretendard · Instrument Serif(SIL OFL 1.1) · three.js(MIT) · cannon-es(MIT)</p>
           </footer>
         </div>
       </section>
     </main>
+    <a id="card-link" class="card-link" href="https://parallax.kr" target="_blank" rel="noopener" tabindex="-1" hidden>무료 가입하기 — $5 크레딧 받기</a>
 
     <script type="module" src="/src/main.js"></script>
   </body>

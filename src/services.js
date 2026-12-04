@@ -1,11 +1,11 @@
 // 패럴렉스 소개 페이지(parallax.kr/en/about)의 서비스 목록을 바탕으로 직접 쓴 짧은 소개입니다.
 export const CATEGORIES = [
-  { id: 'think', name: '생각하기', en: 'Intelligence' },
-  { id: 'make', name: '만들기', en: 'Make' },
-  { id: 'ship', name: '내보내기', en: 'Ship' },
-  { id: 'keep', name: '보관하기', en: 'Keep' },
-  { id: 'lens', name: '들여다보기', en: 'Lens' },
-  { id: 'play', name: '놀기', en: 'Play' },
+  { id: 'think', name: '생각하기', en: 'Intelligence', hue: '#8fb7ff' },
+  { id: 'make', name: '만들기', en: 'Make', hue: '#ff9fc6' },
+  { id: 'ship', name: '내보내기', en: 'Ship', hue: '#7fe8c0' },
+  { id: 'keep', name: '보관하기', en: 'Keep', hue: '#c3a6ff' },
+  { id: 'lens', name: '들여다보기', en: 'Lens', hue: '#ffd27a' },
+  { id: 'play', name: '놀기', en: 'Play', hue: '#ff9e7a' },
 ];
 
 export const SERVICES = [
