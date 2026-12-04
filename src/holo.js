@@ -187,7 +187,7 @@ export const CARD_STYLE = (() => {
 
 // 캔버스에 쓰는 글자(글꼴을 미리 받아 둘 때 씁니다)
 export const CARD_TEXT =
-  'PARALLAXWELCOMECREDITPACKGOLDROSEICEEDITION$5 가입 선물 크레딧 계정 하나로 Parallax의 모든 AI 서비스에 무료 가입하기 → parallax.kr 카드 세 장 중 한 장만 고르세요';
+  'PARALLAXWELCOMECREDITPACKGOLDROSEICEEDITION$5 가입 선물 크레딧 계정 하나로 Parallax 모든 서비스에서 사용 무료 가입하기 → parallax.kr 카드 세 장 중 한 장만 고르세요';
 
 function pal(tint) {
   const t = TINTS[tint];
@@ -224,16 +224,19 @@ function pal(tint) {
   };
 }
 
-// Parallax 표시: 꼭짓점 하나와 아래 두 점을 잇는 두 선, 세 점은 모두 속이 찬 원
+// Parallax 표시: 공식 마크처럼 꼭짓점은 속이 찬 원, 아래 둘은 속이 빈 고리, 두 선은 고리 가장자리에서 꼭짓점으로 모입니다.
 function mark(g, cx, cy, s, color, { glow = 0, lw = 4 } = {}) {
   const A = [cx, cy - 40 * s];
   const pts = [A, [cx - 40 * s, cy + 40 * s], [cx + 40 * s, cy + 40 * s]];
+  const ringR = 8.5 * s; // 고리 선의 가운데 반지름
   if (glow) {
+    // 빛나는 점은 꼭짓점 하나뿐입니다. 고리에는 아주 옅은 빛만 둡니다.
     pts.forEach(([x, y], i) => {
-      const R = (i ? 34 : 46) * s;
+      const R = (i ? 26 : 46) * s;
+      const k = i ? 0.25 : 1;
       const gr = g.createRadialGradient(x, y, 0, x, y, R);
-      gr.addColorStop(0, `rgba(255,236,200,${0.85 * glow})`);
-      gr.addColorStop(0.3, `rgba(255,200,120,${0.35 * glow})`);
+      gr.addColorStop(0, `rgba(255,236,200,${0.85 * glow * k})`);
+      gr.addColorStop(0.3, `rgba(255,200,120,${0.35 * glow * k})`);
       gr.addColorStop(1, 'rgba(255,200,120,0)');
       g.fillStyle = gr;
       g.fillRect(x - R, y - R, R * 2, R * 2);
@@ -244,15 +247,22 @@ function mark(g, cx, cy, s, color, { glow = 0, lw = 4 } = {}) {
   g.lineWidth = lw * s;
   g.lineCap = 'round';
   g.beginPath();
-  g.moveTo(pts[1][0], pts[1][1]);
-  g.lineTo(A[0], A[1]);
-  g.lineTo(pts[2][0], pts[2][1]);
+  for (const [x, y] of pts.slice(1)) {
+    const dx = A[0] - x;
+    const dy = A[1] - y;
+    const d = Math.hypot(dx, dy);
+    g.moveTo(x + (dx / d) * ringR, y + (dy / d) * ringR);
+    g.lineTo(A[0], A[1]);
+  }
   g.stroke();
-  pts.forEach(([x, y]) => {
+  g.beginPath();
+  g.arc(A[0], A[1], 11 * s, 0, Math.PI * 2);
+  g.fill();
+  for (const [x, y] of pts.slice(1)) {
     g.beginPath();
-    g.arc(x, y, 10 * s, 0, Math.PI * 2);
-    g.fill();
-  });
+    g.arc(x, y, ringR, 0, Math.PI * 2);
+    g.stroke();
+  }
 }
 
 function spaced(g, px) {
@@ -274,7 +284,7 @@ export function creditFront(tint) {
     g.globalAlpha = 0.8;
     g.fillStyle = bg;
     g.fillRect(0, 0, TW, TH);
-    mark(g, TW / 2, 214, 2.1, hexA(p.hi, 0.16), { lw: 3 });
+    mark(g, TW / 2, 214, 2.1, hexA(p.hi, 0.08), { lw: 3 });
     g.globalAlpha = 1;
     // 테두리
     g.strokeStyle = p.frame;
@@ -286,13 +296,13 @@ export function creditFront(tint) {
     g.textBaseline = 'middle';
     g.textAlign = 'left';
     g.fillStyle = p.text;
-    g.font = `800 15px ${FONT}`;
+    g.font = `800 17px ${FONT}`;
     spaced(g, 3);
     g.fillText('PARALLAX', 66, 48);
     g.textAlign = 'right';
     g.fillStyle = p.hi;
-    g.font = `700 11px ${FONT}`;
-    spaced(g, 2.5);
+    g.font = `700 13px ${FONT}`;
+    spaced(g, 1.5);
     g.fillText('WELCOME CREDIT', TW - 32, 48);
     spaced(g, 0);
     // $5: 금속을 찍어 낸 듯한 큰 숫자
@@ -319,8 +329,8 @@ export function creditFront(tint) {
     g.font = `800 30px ${FONT}`;
     g.fillText('가입 선물 크레딧', TW / 2, 334);
     g.fillStyle = p.sub;
-    g.font = `500 15px ${FONT}`;
-    g.fillText('계정 하나로 Parallax의 모든 AI 서비스에', TW / 2, 370);
+    g.font = `600 18px ${FONT}`;
+    g.fillText('계정 하나로 Parallax 모든 서비스에서 사용', TW / 2, 370);
     // 카드에 붙은 가입 버튼
     const bt = g.createLinearGradient(BTN.x, 0, BTN.x + BTN.w, 0);
     bt.addColorStop(0, p.btn[0]);
@@ -337,9 +347,9 @@ export function creditFront(tint) {
     g.font = `800 22px ${FONT}`;
     g.fillText('무료 가입하기  →', TW / 2, BTN.y + BTN.h / 2 + 1);
     // 바닥글
-    g.font = `600 11px ${FONT}`;
+    g.font = `600 13px ${FONT}`;
     g.fillStyle = p.sub;
-    spaced(g, 2);
+    spaced(g, 1.5);
     g.textAlign = 'left';
     g.fillText('parallax.kr', 34, TH - 40);
     g.textAlign = 'right';
@@ -401,9 +411,9 @@ export function cardBack(tint) {
     spaced(g, 6);
     g.fillText('PARALLAX', TW / 2 + 3, TH - 86);
     g.fillStyle = p.hi;
-    g.font = `700 11px ${FONT}`;
+    g.font = `700 14px ${FONT}`;
     spaced(g, 3);
-    g.fillText('WELCOME CREDIT', TW / 2 + 1.5, TH - 60);
+    g.fillText('WELCOME CREDIT', TW / 2 + 1.5, TH - 58);
     spaced(g, 0);
   });
 }
@@ -448,63 +458,231 @@ const PKW = 512;
 const PKH = 726;
 export const PACK_TEAR_V = 1 - 68 / PKH; // 텍스처 기준 뜯는 선 높이
 
+// 팩 앞면 설계(텍스처 픽셀 기준). 마크의 두 고리는 팩에 뚫린 창이라, 안에 든 카드가 비칩니다.
+export const PACK_MARK = { ax: PKW / 2, ay: 186, ar: 30, cx: 122, cy: 382, hole: 46, rim: 9 };
+const SERIAL = String(1000 + (Date.now() % 9000));
+
+function silverGrad(g, x0, y0, x1, y1) {
+  const gr = g.createLinearGradient(x0, y0, x1, y1);
+  gr.addColorStop(0, '#e6e8ec');
+  gr.addColorStop(0.45, '#8e9098');
+  gr.addColorStop(0.7, '#d2d4da');
+  gr.addColorStop(1, '#8d9098');
+  return gr;
+}
+
+// 팩 마크: 꼭짓점 구슬 + 두 시선 막대 + 두 고리 테. holes면 고리 안쪽을 뚫습니다.
+function packMark(g, fill, { holes = false, glow = false } = {}) {
+  const M = PACK_MARK;
+  const rings = [[M.ax - M.cx, M.cy], [M.ax + M.cx, M.cy]];
+  if (glow) {
+    // 꼭짓점에서 새어 나오는 흰 빛
+    const gr = g.createRadialGradient(M.ax, M.ay, 0, M.ax, M.ay, 120);
+    gr.addColorStop(0, 'rgba(255,255,255,0.5)');
+    gr.addColorStop(0.25, 'rgba(255,255,255,0.14)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr;
+    g.fillRect(M.ax - 120, M.ay - 120, 240, 240);
+  }
+  g.strokeStyle = fill;
+  g.fillStyle = fill;
+  g.lineCap = 'round';
+  g.lineWidth = 11;
+  g.beginPath();
+  for (const [x, y] of rings) {
+    const dx = M.ax - x;
+    const dy = M.ay - y;
+    const d = Math.hypot(dx, dy);
+    const r0 = M.hole + M.rim / 2;
+    g.moveTo(x + (dx / d) * r0, y + (dy / d) * r0);
+    g.lineTo(M.ax - (dx / d) * M.ar * 0.6, M.ay - (dy / d) * M.ar * 0.6);
+  }
+  g.stroke();
+  g.lineWidth = M.rim;
+  for (const [x, y] of rings) {
+    g.beginPath();
+    g.arc(x, y, M.hole + M.rim / 2, 0, Math.PI * 2);
+    g.stroke();
+  }
+  g.beginPath();
+  g.arc(M.ax, M.ay, M.ar, 0, Math.PI * 2);
+  g.fill();
+  if (holes) {
+    g.save();
+    g.globalCompositeOperation = 'destination-out';
+    for (const [x, y] of rings) {
+      g.beginPath();
+      g.arc(x, y, M.hole, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.restore();
+  }
+}
+
+// 팩 그림: 관측소의 밤하늘. 두 고리(궤도 양 끝의 지구)를 지나는 궤도 타원과, 꼭짓점의 별에서 뻗는 회절 빛살.
+// 빛살·궤도·이름은 홀로그램 포일이라 기울이면 무지갯빛이 흐릅니다.
+function packRays(g, alpha, n = 28) {
+  const M = PACK_MARK;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + 0.07;
+    const w = i % 2 ? 0.012 : 0.026;
+    g.beginPath();
+    g.moveTo(M.ax, M.ay);
+    g.arc(M.ax, M.ay, 900, a - w, a + w);
+    g.closePath();
+    const gr = g.createRadialGradient(M.ax, M.ay, 0, M.ax, M.ay, 620);
+    gr.addColorStop(0, `rgba(255,255,255,${alpha})`);
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr;
+    g.fill();
+  }
+}
+function packOrbit(g, stroke, width) {
+  const M = PACK_MARK;
+  g.save();
+  g.strokeStyle = stroke;
+  g.lineWidth = width;
+  g.beginPath();
+  g.ellipse(M.ax, M.cy, M.cx, 30, 0, 0, Math.PI * 2);
+  g.stroke();
+  g.lineWidth = width * 0.6;
+  g.globalAlpha = 0.55;
+  g.beginPath();
+  g.ellipse(M.ax, M.cy + 4, M.cx + 86, 64, -0.05, 0, Math.PI * 2);
+  g.stroke();
+  g.globalAlpha = 0.3;
+  g.beginPath();
+  g.ellipse(M.ax, M.cy + 8, M.cx + 170, 104, -0.08, 0, Math.PI * 2);
+  g.stroke();
+  g.restore();
+}
+function packSpikes(g, alpha) {
+  const M = PACK_MARK;
+  const spike = (dx, dy, len, w) => {
+    const gr = g.createLinearGradient(M.ax, M.ay, M.ax + dx * len, M.ay + dy * len);
+    gr.addColorStop(0, `rgba(255,255,255,${alpha})`);
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr;
+    g.beginPath();
+    g.moveTo(M.ax - dy * w, M.ay + dx * w);
+    g.lineTo(M.ax + dx * len, M.ay + dy * len);
+    g.lineTo(M.ax + dy * w, M.ay - dx * w);
+    g.closePath();
+    g.fill();
+  };
+  for (const [dx, dy, len] of [[0, -1, 170], [0, 1, 300], [-1, 0, 250], [1, 0, 250]]) spike(dx, dy, len, 4.5);
+  const d = Math.SQRT1_2;
+  for (const [dx, dy] of [[d, d], [-d, d], [d, -d], [-d, -d]]) spike(dx, dy, 90, 2.2);
+}
+
 export function packFront() {
   return canvasTex(PKW, PKH, (g) => {
-    const bg = g.createLinearGradient(0, 0, PKW, PKH);
-    bg.addColorStop(0, '#2b2316');
-    bg.addColorStop(0.4, '#111117');
-    bg.addColorStop(0.75, '#0c0d12');
-    bg.addColorStop(1, '#221c12');
+    const M = PACK_MARK;
+    // 밤하늘: 위가 깊고 꼭짓점 별 둘레가 살짝 밝은 중성 먹색
+    const bg = g.createLinearGradient(0, 0, 0, PKH);
+    bg.addColorStop(0, '#070708');
+    bg.addColorStop(0.5, '#0d0d10');
+    bg.addColorStop(1, '#060607');
     g.fillStyle = bg;
     g.fillRect(0, 0, PKW, PKH);
-    // 위아래 주름
-    g.strokeStyle = 'rgba(255,214,150,0.3)';
-    for (const y0 of [0, PKH - 30]) {
-      for (let x = 0; x < PKW; x += 7) {
-        g.beginPath();
-        g.moveTo(x, y0);
-        g.lineTo(x, y0 + 30);
-        g.stroke();
-      }
-    }
-    // 뜯는 선
-    g.setLineDash([10, 8]);
-    g.strokeStyle = 'rgba(255,214,150,0.75)';
-    g.lineWidth = 2;
-    g.beginPath();
-    g.moveTo(16, 68);
-    g.lineTo(PKW - 16, 68);
-    g.stroke();
-    g.setLineDash([]);
-    g.textBaseline = 'middle';
-    // 가운데 표시와 장식
-    const cy = 280;
-    const halo = g.createRadialGradient(PKW / 2, cy, 0, PKW / 2, cy, 230);
-    halo.addColorStop(0, 'rgba(255,200,107,0.16)');
-    halo.addColorStop(1, 'rgba(255,200,107,0)');
-    g.fillStyle = halo;
+    const neb = g.createRadialGradient(M.ax, M.ay + 40, 0, M.ax, M.ay + 60, 330);
+    neb.addColorStop(0, 'rgba(210,212,220,0.2)');
+    neb.addColorStop(0.4, 'rgba(160,162,172,0.07)');
+    neb.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = neb;
     g.fillRect(0, 0, PKW, PKH);
-    mark(g, PKW / 2, cy, 1.7, '#dcc08a', { glow: 0.45, lw: 3.4 });
-    g.textAlign = 'center';
-    g.fillStyle = '#d6cdbb';
-    g.font = `800 46px ${FONT}`;
-    spaced(g, 12);
-    g.fillText('PARALLAX', PKW / 2 + 6, 478);
-    g.fillStyle = 'rgba(255,214,150,0.9)';
-    g.font = `700 16px ${FONT}`;
-    spaced(g, 6);
-    g.fillText('WELCOME PACK', PKW / 2 + 3, 522);
-    spaced(g, 0);
-    // 안에 든 카드 세 장의 색
-    ['rose', 'gold', 'ice'].forEach((k, i) => {
-      g.fillStyle = TINTS[k].accent;
+    // 별(같은 팩은 늘 같은 하늘)
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 260; i++) {
+      const x = rnd() * PKW;
+      const y = 40 + rnd() * (PKH - 80);
+      const b = rnd() ** 3;
+      g.fillStyle = `rgba(255,255,255,${(0.18 + b * 0.7).toFixed(2)})`;
       g.beginPath();
-      g.arc(PKW / 2 + (i - 1) * 24, 580, 5, 0, Math.PI * 2);
+      g.arc(x, y, 0.5 + b * 1.4, 0, Math.PI * 2);
       g.fill();
-    });
-    g.strokeStyle = 'rgba(255,214,150,0.45)';
-    g.lineWidth = 1.5;
-    rr(g, 16, 86, PKW - 32, PKH - 130, 18);
+    }
+    packRays(g, 0.07);
+    packOrbit(g, 'rgba(225,228,236,0.5)', 2);
+    // 위아래 이음매: 눌러 붙인 금속 띠
+    for (const y0 of [0, PKH - 34]) {
+      const band = g.createLinearGradient(0, y0, 0, y0 + 34);
+      band.addColorStop(0, '#2c2c31');
+      band.addColorStop(0.5, '#45464d');
+      band.addColorStop(1, '#232327');
+      g.fillStyle = band;
+      g.fillRect(0, y0, PKW, 34);
+    }
+    // 뜯는 자리: 고운 구멍줄과 양쪽 끝의 V자 홈
+    g.fillStyle = 'rgba(255,255,255,0.4)';
+    for (let x = 22; x < PKW - 18; x += 9) {
+      g.beginPath();
+      g.arc(x, 68, 1.3, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.save();
+    g.globalCompositeOperation = 'destination-out';
+    for (const [x, d] of [[0, 1], [PKW, -1]]) {
+      g.beginPath();
+      g.moveTo(x, 60);
+      g.lineTo(x + d * 11, 68);
+      g.lineTo(x, 76);
+      g.fill();
+    }
+    g.restore();
+    // 마크(속 빈 은빛 고리)와 별의 회절 빛살
+    packMark(g, silverGrad(g, M.ax - 180, 120, M.ax + 180, 460), { holes: false, glow: true });
+    g.save();
+    g.globalCompositeOperation = 'source-over';
+    for (const x of [M.ax - M.cx, M.ax + M.cx]) {
+      g.fillStyle = '#0b0b0d';
+      g.beginPath();
+      g.arc(x, M.cy, M.hole, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.restore();
+    packSpikes(g, 0.85);
+    const core = g.createRadialGradient(M.ax - 6, M.ay - 8, 0, M.ax, M.ay, M.ar);
+    core.addColorStop(0, '#ffffff');
+    core.addColorStop(0.55, '#eef0f4');
+    core.addColorStop(1, '#a9acb4');
+    g.fillStyle = core;
+    g.beginPath();
+    g.arc(M.ax, M.ay, M.ar, 0, Math.PI * 2);
+    g.fill();
+    // 모서리 표시
+    g.textBaseline = 'middle';
+    g.font = `700 12px ${FONT}`;
+    spaced(g, 3);
+    g.textAlign = 'left';
+    g.fillStyle = 'rgba(255,255,255,0.7)';
+    g.fillText('OBSERVATORY', 26, 104);
+    g.textAlign = 'right';
+    g.fillText('3 CARDS', PKW - 22, 104);
+    // 이름: 크게 찍어 누른 은박
+    g.textAlign = 'center';
+    g.font = `900 64px ${FONT}`;
+    spaced(g, 10);
+    g.fillStyle = 'rgba(0,0,0,0.8)';
+    g.fillText('PARALLAX', PKW / 2 + 8, 552);
+    g.fillStyle = 'rgba(255,255,255,0.55)';
+    g.fillText('PARALLAX', PKW / 2 + 5, 547.5);
+    g.fillStyle = silverGrad(g, 90, 520, 420, 575);
+    g.fillText('PARALLAX', PKW / 2 + 5, 549);
+    g.font = `800 15px ${FONT}`;
+    spaced(g, 7);
+    g.fillStyle = 'rgba(240,242,246,0.86)';
+    g.fillText('WELCOME PACK', PKW / 2 + 3.5, 598);
+    g.font = `600 11px ${FONT}`;
+    spaced(g, 3);
+    g.fillStyle = 'rgba(255,255,255,0.4)';
+    g.fillText(`NO. ${SERIAL}  ·  $5 CREDIT INSIDE  ·  2026`, PKW / 2 + 1.5, 656);
+    spaced(g, 0);
+    // 테두리
+    g.strokeStyle = 'rgba(255,255,255,0.16)';
+    g.lineWidth = 1.2;
+    rr(g, 14, 84, PKW - 28, PKH - 126, 16);
     g.stroke();
   });
 }
@@ -513,19 +691,19 @@ export function packMask() {
   return maskTex(PKW, PKH, (g) => {
     g.fillStyle = 'rgba(255,255,255,0.1)';
     g.fillRect(0, 0, PKW, PKH);
-    g.strokeStyle = '#fff';
-    g.lineWidth = 4;
-    rr(g, 16, 86, PKW - 32, PKH - 130, 18);
-    g.stroke();
-    mark(g, PKW / 2, 280, 1.7, 'rgba(255,255,255,0.6)', { lw: 3.4 });
-    g.fillStyle = 'rgba(255,255,255,0.35)';
+    packRays(g, 0.55);
+    packOrbit(g, 'rgba(255,255,255,0.8)', 5);
+    packSpikes(g, 0.7);
+    packMark(g, 'rgba(255,255,255,0.45)');
+    g.fillStyle = 'rgba(255,255,255,0.6)';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.font = `800 46px ${FONT}`;
-    spaced(g, 12);
-    g.fillText('PARALLAX', PKW / 2 + 6, 478);
+    g.font = `900 64px ${FONT}`;
+    spaced(g, 10);
+    g.fillText('PARALLAX', PKW / 2 + 5, 549);
     spaced(g, 0);
-    for (const y0 of [0, PKH - 30]) g.fillRect(0, y0, PKW, 30);
+    g.fillStyle = 'rgba(255,255,255,0.25)';
+    for (const y0 of [0, PKH - 34]) g.fillRect(0, y0, PKW, 34);
   });
 }
 

@@ -42,7 +42,7 @@ export function studioEnvironment(renderer) {
     const geo = new THREE.PlaneGeometry(30, 18, 1, 6);
     const colors = [];
     const pos = geo.attributes.position;
-    const top = new THREE.Color('#d4dbec').multiplyScalar(1.7);
+    const top = new THREE.Color('#dcdce2').multiplyScalar(1.7);
     const bottom = new THREE.Color('#151821').multiplyScalar(0.5);
     const c = new THREE.Color();
     for (let i = 0; i < pos.count; i++) {
@@ -57,7 +57,8 @@ export function studioEnvironment(renderer) {
     env.add(panel);
   }
   // 앞쪽 아래의 약한 보조광
-  strip(8, 1.2, '#9fb3ff', 0.9, [0, -4, 10], [-Math.PI / 5, 0, 0]);
+  // 앞 아래 반사판: 푸른빛이면 검은 판이 남색으로 비쳐 중성 흰빛으로 둡니다.
+  strip(8, 1.2, '#d6d6dc', 0.7, [0, -4, 10], [-Math.PI / 5, 0, 0]);
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   const tex = pmrem.fromScene(env, 0.02).texture;

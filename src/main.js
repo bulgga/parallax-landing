@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import './style.css';
 import { createBackdrop } from './backdrop.js';
+import { createStars } from './stars.js';
 import { createLogo } from './acts/logo.js';
 import { studioEnvironment } from './look.js';
 import { createPack } from './acts/pack.js';
@@ -13,6 +14,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { AfterimagePass } from 'three/addons/postprocessing/AfterimagePass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { LABELS, clamp, smooth, damp } from './util.js';
 
 // 새로 고침해도 항상 맨 위, 인트로부터 시작합니다.
@@ -24,14 +26,14 @@ const coarse = matchMedia('(hover: none) and (pointer: coarse)').matches;
 
 // ---------- 렌더러 ----------
 const canvas = document.getElementById('scene');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setClearColor('#05060a', 1);
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+renderer.setClearColor('#050506', 1);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 1;
 const scene = new THREE.Scene();
 // 후처리 경로에서도 색이 바르게 나오도록 배경색은 장면 배경으로 둡니다.
-scene.background = new THREE.Color('#05060a');
+scene.background = new THREE.Color('#050506');
 scene.environment = studioEnvironment(renderer);
 const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
 const TAN = Math.tan(THREE.MathUtils.degToRad(45 / 2));
@@ -40,7 +42,7 @@ const TAN = Math.tan(THREE.MathUtils.degToRad(45 / 2));
 // 후처리를 거치면 렌더러의 기본 안티앨리어싱이 꺼지므로, 다중 샘플 렌더 타깃을 직접 씁니다.
 const composer = new EffectComposer(
   renderer,
-  new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: coarse ? 2 : 4 })
+  new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 2 })
 );
 composer.addPass(new RenderPass(scene, camera));
 // 인트로에서만 켜는 잔상 효과
@@ -61,13 +63,49 @@ afterimage.compFsMaterial.fragmentShader = /* glsl */ `
   }
 `;
 afterimage.compFsMaterial.needsUpdate = true;
+// 조각이 판에 박히는 순간 화면을 한 번 일그러뜨리는 굴절 충격파
+const shockPass = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, uCenter: { value: new THREE.Vector2(0.5, 0.5) }, uT: { value: 1 }, uAspect: { value: 1 } },
+  vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform vec2 uCenter;
+    uniform float uT;
+    uniform float uAspect;
+    varying vec2 vUv;
+    void main() {
+      vec2 d = vUv - uCenter;
+      d.x *= uAspect;
+      float r = length(d);
+      float R = 0.04 + uT * 1.05;
+      float w = 0.05 + 0.09 * uT;
+      float k = exp(-pow((r - R) / w, 2.0)) * (1.0 - uT) * (1.0 - uT);
+      vec2 dir = r > 1e-4 ? d / r : vec2(0.0);
+      dir.x /= uAspect;
+      vec2 o = dir * k * 0.028;
+      // 굴절 가장자리에 아주 옅은 색 갈림
+      float rr = texture2D(tDiffuse, vUv - o * 1.15).r;
+      vec4 c = texture2D(tDiffuse, vUv - o);
+      float bb = texture2D(tDiffuse, vUv - o * 0.85).b;
+      gl_FragColor = vec4(rr, c.g, bb, c.a) + vec4(vec3(k * 0.035), 0.0);
+    }
+  `,
+});
+shockPass.enabled = false;
+composer.addPass(shockPass);
 const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), coarse ? 0.5 : 0.6, 0.55, 0.9);
+// 번짐은 흐릿해도 티가 나지 않으므로 절반 해상도에서 계산합니다(가장 무거운 단계).
+const bloomSetSize = bloom.setSize.bind(bloom);
+bloom.setSize = (w, h) => bloomSetSize(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2)));
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
-// 우주 대신 스튜디오 조명 같은 배경
+// 관측소의 밤하늘 바탕
 const backdrop = createBackdrop();
 scene.add(backdrop.mesh);
+// 깊이가 다른 세 겹의 별(시점과 스크롤에 따라 겹마다 다르게 움직입니다)
+const stars = createStars({ reduced });
+scene.add(stars.group);
 
 // ---------- 구간(막) ----------
 const packBtn = document.getElementById('pack-btn');
@@ -103,26 +141,17 @@ const pack = createPack({
 });
 packBtn.addEventListener('click', () => pack.action());
 
-// 대표 서비스: 한 창이 묻기 → 만들기 → 내보내기로 변신합니다.
+// 대표 서비스 넷: 창 안에서는 공식 시연 영상이, 창 앞에는 직접 써 본 화면이 깊이를 달리해 떠 있습니다.
 const flow = createFlow({ scene, reduced });
 document.querySelectorAll('[data-icon]').forEach((el) => (el.innerHTML = iconSVG(el.dataset.icon, 24)));
-document.querySelector('[data-flow="next"]').addEventListener('click', () => flow.nextQuestion());
-document.querySelector('[data-flow="rollback"]').addEventListener('click', () => flow.rollback());
-const themeBtns = [...document.querySelectorAll('[data-theme]')];
-themeBtns.forEach((b) =>
-  b.addEventListener('click', () => {
-    flow.setTheme(+b.dataset.theme);
-    themeBtns.forEach((x) => x.classList.toggle('on', x === b));
-  })
-);
 // 나머지 서비스: 시점이 맞으면 로고로 모이는 조각
 const pieces = createPieces({ scene, reduced, featured: FEATURED });
 const acts = [
-  { id: 'hero', camera: { pos: [0, 0, 10.5], target: [0, 0, 0], offX: 0, offY: 0.21, offYP: 0.22, center: true, fitW: 7, fitWP: 6.2, fitH: 5.9 } },
+  { id: 'hero', camera: { pos: [0, 0, 10.5], target: [0, 0, 0], offX: 0, offY: 0.16, offYP: 0.22, center: true, fitW: 7, fitWP: 6.2, fitH: 5.9 } },
   flow,
   pieces,
   pack,
-  { id: 'cta', camera: { pos: [0, 0, 10.5], target: [0, 0, 0], offX: 0, offY: 0.22, offYP: 0.24, center: true, fitW: 7, fitH: 6.6 } },
+  { id: 'cta', camera: { pos: [0, 0, 10.5], target: [0, 0, 0], offX: 0, offY: 0.17, offYP: 0.24, center: true, fitW: 7, fitH: 6.6 } },
 ];
 scene.add(pack.group);
 const logo = createLogo({ scene, reduced });
@@ -191,11 +220,51 @@ let width = 1;
 let height = 1;
 let portrait = false;
 
+// 화면 해상도 배율: 그래픽 카드가 버거워하면 조금씩 낮추고, 여유가 생기면 되돌립니다.
+// 몇 초마다 세 프레임만 그래픽 카드가 그리기를 마칠 때까지 기다려 실제로 걸린 시간을 잽니다
+// (절전 모드처럼 화면 갱신만 느려진 경우와 구별하려고, 프레임 간격 대신 이렇게 잽니다).
+const PR_MAX = Math.min(devicePixelRatio, 1.5);
+const PR_MIN = Math.min(PR_MAX, 0.85);
+let prNow = PR_MAX;
+let prCeil = PR_MAX;
+const gl = renderer.getContext();
+const probePx = new Uint8Array(4);
+const perf = { next: 2.5, left: 0, sum: 0, good: 0 };
+const gpuSync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, probePx);
+function measuredRender() {
+  if (document.hidden || clock < perf.next) {
+    composer.render();
+    return;
+  }
+  gpuSync();
+  const t0 = performance.now();
+  composer.render();
+  gpuSync();
+  perf.sum += performance.now() - t0;
+  if (++perf.left < 3) return;
+  const avg = perf.sum / 3;
+  perf.sum = perf.left = 0;
+  perf.next = clock + 3;
+  if (avg > 14 && prNow > PR_MIN) {
+    prCeil = Math.max(PR_MIN, prNow - 0.1);
+    prNow = Math.max(PR_MIN, prNow - (avg > 22 ? 0.3 : 0.15));
+    perf.good = 0;
+    perf.next = clock + 1;
+    resize();
+  } else if (avg < 7.5 && prNow < prCeil) {
+    if (++perf.good >= 3) {
+      prNow = Math.min(prCeil, prNow + 0.1);
+      perf.good = 0;
+      resize();
+    }
+  } else perf.good = 0;
+}
+
 function resize() {
   width = innerWidth;
   height = innerHeight;
   portrait = width / height < 0.85;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, coarse ? 1.75 : 2));
+  renderer.setPixelRatio(prNow);
   renderer.setSize(width, height, false);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
@@ -204,6 +273,7 @@ function resize() {
   composer.setPixelRatio(renderer.getPixelRatio());
   composer.setSize(width, height);
   bloom.resolution.set(width / 2, height / 2);
+  backdrop.bake(renderer, width, height);
 }
 addEventListener('resize', resize);
 resize();
@@ -311,7 +381,7 @@ canvas.addEventListener('pointerdown', (e) => {
   down = { x: e.clientX, y: e.clientY, t: performance.now(), px: pointer.x, moved: 0 };
   const screen = { x: e.clientX, y: e.clientY };
   for (const a of interactive) {
-    if (a.pointerDown && a.pointerDown(screen, rayAt(e.clientX, e.clientY), project)) {
+    if (a.pointerDown && a.pointerDown(screen, rayAt(e.clientX, e.clientY), project, e.pointerType)) {
       captured = a;
       canvas.setPointerCapture(e.pointerId);
       break;
@@ -412,6 +482,8 @@ function updateDots() {
   acts.forEach((a, i) => {
     if (W[a.id] > W[acts[best].id]) best = i;
   });
+  // 마지막 앱 소개처럼 어느 장면에도 걸치지 않으면 지금 표시를 그대로 둡니다.
+  if (W[acts[best].id] < 0.02 && activeDot >= 0) return;
   if (best === activeDot) return;
   activeDot = best;
   dots.forEach((d, i) => d.classList.toggle('on', i === best));
@@ -444,6 +516,12 @@ function tick(now) {
   scene.environmentRotation.y = pointer.sx * 0.06;
   flow.update(ctx);
   pieces.update(ctx);
+  shockPass.enabled = pieces.shock.t < 1;
+  if (shockPass.enabled) {
+    shockPass.uniforms.uCenter.value.set(pieces.shock.x, pieces.shock.y);
+    shockPass.uniforms.uT.value = pieces.shock.t;
+    shockPass.uniforms.uAspect.value = width / height;
+  }
   pack.update(ctx);
   ending.update(ctx);
   // 키보드로도 고른 카드(가입 버튼)를 누를 수 있게, 보이지 않는 링크를 카드 위에 겹칩니다.
@@ -458,9 +536,11 @@ function tick(now) {
   }
 
   backdrop.uniforms.uReveal.value = logo.intro.reveal;
+  backdrop.uniforms.uScroll.value = scrollY / Math.max(1, height);
+  stars.update({ t: clock, dt, scroll: scrollY / Math.max(1, height), pr: renderer.getPixelRatio(), fade: logo.intro.reveal, camera });
   flow.tint(backdrop.uniforms.uTint.value, W);
 
-  composer.render();
+  measuredRender();
   updateLabels();
 }
 function frame(now) {
@@ -471,7 +551,7 @@ requestAnimationFrame(frame);
 
 // 개발 중 화면 검수용: 패널이 가려져 프레임이 멈춰도 원하는 만큼 장면을 진행합니다.
 if (import.meta.env.DEV) {
-  window.__dbg = { bloom, scene, composer, renderer, backdrop, logo, afterimage, camera };
+  window.__dbg = { bloom, scene, composer, renderer, backdrop, logo, afterimage, camera, pieces, pack };
   window.__step = (n = 120) => {
     for (let i = 0; i < n; i++) tick(last + 1000 / 60);
     return pack.state;

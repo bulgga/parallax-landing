@@ -1,89 +1,90 @@
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { SERVICES, CATEGORIES } from '../services.js';
 import { drawIcon } from '../icons.js';
-import { glowSprite, clamp, lerp, damp, rng } from '../util.js';
+import { clamp, damp, rng, makeLabel } from '../util.js';
 
-// 나머지 서비스들을 '시점을 바꾸면 맞춰지는 조각'으로 보여 줍니다.
-// 조각마다 카메라와 로고 위 한 점을 잇는 직선 위, 서로 다른 깊이에 놓습니다.
-// 그래서 제자리(정면)에서 보면 Parallax 로고로 맞춰지고, 시점이 돌면 흩어져 보입니다.
+// 나머지 서비스 34개: 무중력 속에 제멋대로 떠다니는 배지.
+// - 흩어져 있을 때: 범주마다 모양과 색이 다른 배지가 천천히 구르며 떠다닙니다. 커서로 휘저으면 밀려나고 돕니다.
+// - 스크롤하면: 하나씩 염력에 끌리듯 제 색의 잔상을 남기며 날아가 범주별로 가지런히 정돈됩니다.
+// - 누르면 그 서비스가 열립니다(손가락은 첫 번째 누름에 설명, 두 번째 누름에 열기).
 
 const easeIO = (t) => {
   t = clamp(t);
-  return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+};
+const smoothstep = (a, b, v) => {
+  const x = clamp((v - a) / (b - a));
+  return x * x * (3 - 2 * x);
 };
 const touch = matchMedia('(hover: none)').matches;
 
-const S = 2.45; // 로고 크기
-const RR = 0.62; // 고리 반지름
-const A = new THREE.Vector2(0, S);
-const CL = new THREE.Vector2(-1.04 * S, -S);
-const CR = new THREE.Vector2(1.04 * S, -S);
-const LIFT = 0.25;
-// 로고 전체의 크기(조각 반쪽과 꼭짓점 빛까지 포함)
-const SHAPE_TOP = S + LIFT + 0.32;
-const SHAPE_BOTTOM = -S - RR - 0.24 + LIFT;
-const SHAPE_H = SHAPE_TOP - SHAPE_BOTTOM;
-const SHAPE_CY = (SHAPE_TOP + SHAPE_BOTTOM) / 2;
-const SHAPE_W = 2 * (1.04 * S + RR + 0.24);
+const B = 0.42; // 배지 크기(바깥 반지름)
+const STEP = 1.08; // 정돈된 배지 사이 간격
+const COLS = 2; // 범주 하나가 한 줄에 놓는 배지 수
+const TRAIL = 24; // 잔상 점 개수(최대)
+const SPAN = 0.26; // 잔상이 남는 시간(초): 프레임 속도와 상관없이 같은 길이
 
-// 로고(두 고리와 두 선, 꼭짓점) 위의 점들. 순서: 왼쪽 고리 → 왼쪽 선 → 꼭짓점 → 오른쪽 선 → 오른쪽 고리
-function logoPoints() {
+// 범주별 모양: [꼭짓점 목록(단위 반지름), 아이콘이 들어갈 안쪽 반지름, 아이콘 중심 y]
+function polygon(n, rot = Math.PI / 2, inner = null) {
   const pts = [];
-  const ring = (c, start) => {
-    for (let k = 0; k < 7; k++) {
-      const a = start + (k / 7) * Math.PI * 2;
-      pts.push(new THREE.Vector2(c.x + Math.cos(a) * RR, c.y + Math.sin(a) * RR));
-    }
-  };
-  const line = (from, to, flip) => {
-    const dir = to.clone().sub(from).normalize();
-    const p0 = from.clone().addScaledVector(dir, RR + 0.5);
-    const p1 = to.clone().addScaledVector(dir, -0.55);
-    const list = [];
-    for (let k = 0; k < 10; k++) list.push(p0.clone().lerp(p1, k / 9));
-    pts.push(...(flip ? list.reverse() : list));
-  };
-  ring(CL, Math.PI * 0.25);
-  line(CL, A, false);
-  pts.push(A.clone());
-  line(CR, A, true);
-  ring(CR, Math.PI * 0.75);
-  return pts.map((p) => new THREE.Vector3(p.x, p.y + LIFT, 0));
+  const m = inner ? n * 2 : n;
+  for (let i = 0; i < m; i++) {
+    const a = rot + (i / m) * Math.PI * 2;
+    const r = inner && i % 2 ? inner : 1;
+    pts.push(new THREE.Vector2(Math.cos(a) * r, Math.sin(a) * r));
+  }
+  return pts;
+}
+const SHAPES = {
+  think: { pts: polygon(6), round: 0.16, icon: 0.78, cy: 0 }, // 육각형
+  make: { pts: polygon(4, Math.PI / 4).map((p) => p.multiplyScalar(1.02)), round: 0.24, icon: 0.74, cy: 0 }, // 둥근 사각
+  ship: { pts: polygon(3), round: 0.2, icon: 0.5, cy: -0.12 }, // 삼각형
+  keep: { pts: polygon(4, Math.PI / 2), round: 0.14, icon: 0.62, cy: 0 }, // 마름모
+  lens: { pts: null, round: 0, icon: 0.8, cy: 0 }, // 원
+  play: { pts: polygon(5, Math.PI / 2, 0.66), round: 0.1, icon: 0.5, cy: -0.02 }, // 별
+};
+
+// 꼭짓점마다 모서리를 둥글린 다각형
+function roundedShape(pts, r) {
+  const s = new THREE.Shape();
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const p = pts[i];
+    const a = pts[(i + n - 1) % n];
+    const b = pts[(i + 1) % n];
+    const da = a.clone().sub(p);
+    const db = b.clone().sub(p);
+    const ra = Math.min(r, da.length() * 0.45);
+    const rb = Math.min(r, db.length() * 0.45);
+    const p0 = p.clone().add(da.normalize().multiplyScalar(ra));
+    const p1 = p.clone().add(db.normalize().multiplyScalar(rb));
+    if (i === 0) s.moveTo(p0.x, p0.y);
+    else s.lineTo(p0.x, p0.y);
+    s.quadraticCurveTo(p.x, p.y, p1.x, p1.y);
+  }
+  s.closePath();
+  return s;
 }
 
-// 조각이 다 맞춰졌을 때 뒤에 은은하게 그려지는 로고 윤곽
-function logoTrace() {
-  const segs = [];
-  const circle = (c) => {
-    for (let k = 0; k < 64; k++) {
-      const a0 = (k / 64) * Math.PI * 2;
-      const a1 = ((k + 1) / 64) * Math.PI * 2;
-      segs.push(c.x + Math.cos(a0) * RR, c.y + Math.sin(a0) * RR + LIFT, 0, c.x + Math.cos(a1) * RR, c.y + Math.sin(a1) * RR + LIFT, 0);
-    }
-  };
-  const bar = (from) => {
-    const dir = A.clone().sub(from).normalize();
-    const p0 = from.clone().addScaledVector(dir, RR);
-    const p1 = A.clone().addScaledVector(dir, -0.3);
-    segs.push(p0.x, p0.y + LIFT, 0, p1.x, p1.y + LIFT, 0);
-  };
-  circle(CL);
-  circle(CR);
-  bar(CL);
-  bar(CR);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(segs, 3));
-  const mat = new THREE.LineBasicMaterial({
-    color: new THREE.Color('#ffc86b'),
-    blending: THREE.AdditiveBlending,
-    depthTest: false,
-    depthWrite: false,
+function badgeGeometry(cat) {
+  const sh = SHAPES[cat];
+  let shape;
+  if (sh.pts) shape = roundedShape(sh.pts.map((p) => p.clone().multiplyScalar(B)), sh.round * B);
+  else {
+    shape = new THREE.Shape();
+    shape.absarc(0, 0, B * 0.92, 0, Math.PI * 2, false);
+  }
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.05,
+    bevelEnabled: true,
+    bevelThickness: 0.035,
+    bevelSize: 0.03,
+    bevelSegments: 3,
+    curveSegments: 10,
   });
-  const lines = new THREE.LineSegments(geo, mat);
-  lines.renderOrder = -1; // 조각보다 먼저 그려 조각 뒤에 깔립니다.
-  lines.frustumCulled = false;
-  return lines;
+  geo.translate(0, 0, -0.025);
+  geo.computeBoundingSphere();
+  return geo;
 }
 
 function iconTexture(id) {
@@ -91,14 +92,13 @@ function iconTexture(id) {
   c.width = c.height = 128;
   const g = c.getContext('2d');
   g.strokeStyle = '#ffffff';
-  drawIcon(g, id, 18, 18, 92, 1.8);
+  drawIcon(g, id, 14, 14, 100, 2.4);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   return tex;
 }
 
-// 조각 옆에 뜨는 설명 카드(글자가 아이콘 위에 겹치지 않도록 로고 바깥쪽에 띄웁니다)
 function makeTip() {
   const el = document.createElement('div');
   el.className = 'piece-tip';
@@ -113,63 +113,155 @@ export function createPieces({ scene, featured, reduced }) {
   group.visible = false;
   scene.add(group);
   const list = SERVICES.filter((s) => !featured.includes(s.id));
-  const targets = logoPoints();
-  const R = rng(19);
-  const tileGeo = new RoundedBoxGeometry(0.4, 0.4, 0.07, 3, 0.08);
-  const tileMat = new THREE.MeshPhysicalMaterial({
-    color: '#171a23',
-    metalness: 0.45,
-    roughness: 0.32,
-    clearcoat: 1,
-    clearcoatRoughness: 0.12,
-    envMapIntensity: 1.1,
-  });
-  const faceGeo = new THREE.PlaneGeometry(0.31, 0.31);
+  const R = rng(23);
+
+  // ---------- 배지: 범주마다 모양·색이 다른 검은 판 + 제 색 금속 테 + 빛나는 아이콘 ----------
+  const faceMat = new THREE.MeshStandardMaterial({ color: '#0c0d10', metalness: 0.4, roughness: 0.42, envMapIntensity: 0.7 });
+  const kinds = {};
+  for (const cat of CATEGORIES) {
+    const hue = new THREE.Color(cat.hue);
+    kinds[cat.id] = {
+      geo: badgeGeometry(cat.id),
+      rim: new THREE.MeshStandardMaterial({ color: hue, metalness: 0.75, roughness: 0.32, envMapIntensity: 1.1, emissive: hue, emissiveIntensity: 0.12 }),
+      hue,
+    };
+  }
+  const faceGeo = new THREE.PlaneGeometry(1, 1);
+
   const tiles = list.map((s, i) => {
     const cat = CATEGORIES.find((c) => c.id === s.cat);
+    const kind = kinds[cat.id];
+    const shape = SHAPES[cat.id];
     const holder = new THREE.Group();
-    const box = new THREE.Mesh(tileGeo, tileMat);
-    const hue = new THREE.Color(cat.hue);
+    const body = new THREE.Mesh(kind.geo, [faceMat, kind.rim]);
+    body.userData.index = i;
     const face = new THREE.Mesh(
       faceGeo,
-      new THREE.MeshBasicMaterial({ map: iconTexture(s.id), color: hue.clone(), transparent: true, depthWrite: false })
+      new THREE.MeshBasicMaterial({ map: iconTexture(s.id), color: kind.hue.clone().multiplyScalar(1.05), transparent: true, depthWrite: false })
     );
-    face.position.z = 0.04;
-    holder.add(box, face);
+    const isz = shape.icon * B * 1.5;
+    face.scale.set(isz, isz, 1);
+    face.position.set(0, shape.cy * B, 0.065);
+    face.renderOrder = 2;
+    holder.add(body, face);
     group.add(holder);
-    box.userData.index = i;
-    const L = targets[i] || new THREE.Vector3();
     return {
       s,
       cat,
-      hue,
+      hue: kind.hue,
       holder,
-      box,
+      body,
       face,
-      L,
-      side: L.x < -0.3 ? 'left' : L.x > 0.3 ? 'right' : 'top',
-      depth: lerp(-0.55, 0.32, R()), // 카메라 쪽으로 얼마나 당겨 놓을지(시선 거리의 비율)
-      ph: R() * Math.PI * 2,
+      // 떠다니는 상태(물리)
+      pos: new THREE.Vector3(),
+      vel: new THREE.Vector3(),
+      q: new THREE.Quaternion(),
+      spin: new THREE.Vector3(),
+      seed: R() * 100,
+      // 정돈
+      slot: new THREE.Vector3(),
+      on: false, // 정돈 자리로 가는 중이거나 도착함
+      fly: null, // 날아가는 중인 경로
+      wob: 0,
       hot: 0,
+      speed: 0,
+      trail: Array.from({ length: TRAIL }, () => new THREE.Vector3()),
+      trailT: new Float32Array(TRAIL).fill(-9),
+      trailOn: 0,
     };
   });
-  const trace = logoTrace();
-  group.add(trace);
-  const apexGlow = glowSprite('#ffc86b', 2.2, 0);
-  group.add(apexGlow);
-  // 조각이 다 맞춰지면 첫 화면 로고처럼 세 점(두 고리의 가운데와 꼭짓점)에 빛 구슬이 켜집니다.
-  const beadGeo = new THREE.SphereGeometry(0.15, 32, 24);
-  const beads = [CL, CR, A].map((c, i) => {
-    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd9a8'), transparent: true, opacity: 0 });
-    const core = new THREE.Mesh(beadGeo, mat);
-    const halo = glowSprite('#ffc86b', 1.6, 0);
-    const pos = new THREE.Vector3(c.x, c.y + LIFT, i === 2 ? -0.35 : 0);
-    core.position.copy(pos);
-    halo.position.copy(pos);
-    core.visible = i < 2;
-    group.add(core, halo);
-    return { core, halo, mat };
+
+  // ---------- 잔상: 배지마다 제 색의 꼬리 띠(한 번에 그립니다) ----------
+  const TV = tiles.length * TRAIL * 2;
+  const tPos = new Float32Array(TV * 3);
+  const tCol = new Float32Array(TV * 4);
+  const tIdx = [];
+  const tSide = new Float32Array(TV);
+  for (let v = 0; v < TV; v++) tSide[v] = v % 2 ? -1 : 1;
+  tiles.forEach((_, k) => {
+    for (let j = 0; j < TRAIL - 1; j++) {
+      const a = (k * TRAIL + j) * 2;
+      tIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
   });
+  const trailGeo = new THREE.BufferGeometry();
+  trailGeo.setAttribute('position', new THREE.BufferAttribute(tPos, 3).setUsage(THREE.DynamicDrawUsage));
+  trailGeo.setAttribute('color', new THREE.BufferAttribute(tCol, 4).setUsage(THREE.DynamicDrawUsage));
+  trailGeo.setAttribute('side', new THREE.BufferAttribute(tSide, 1));
+  trailGeo.setIndex(tIdx);
+  const trailMesh = new THREE.Mesh(
+    trailGeo,
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      vertexShader: /* glsl */ `
+        attribute vec4 color;
+        attribute float side;
+        varying vec4 vC;
+        varying float vS;
+        void main() { vC = color; vS = side; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: /* glsl */ `
+        varying vec4 vC;
+        varying float vS;
+        void main() {
+          float e = 1.0 - abs(vS);
+          float core = e * e * e;
+          gl_FragColor = vec4(vC.rgb * vC.a * (core * 0.8 + pow(e, 8.0) * 0.9), 1.0);
+        }`,
+    })
+  );
+  trailMesh.frustumCulled = false;
+  trailMesh.renderOrder = 1;
+  group.add(trailMesh);
+
+  // ---------- 정돈된 자리: 범주마다 한 열(두 개씩), 열 위에 범주 이름 ----------
+  const catLabels = {};
+  let layoutKey = '';
+  const box = { w: 1, h: 1 };
+  function layout(portrait) {
+    const key = portrait ? 'p' : 'l';
+    if (key === layoutKey) return;
+    layoutKey = key;
+    const perRow = portrait ? 3 : 6; // 한 줄에 놓는 범주 수
+    const colW = COLS * STEP + 0.5;
+    const rowsOf = (c) => Math.ceil(tiles.filter((t) => t.cat.id === c.id).length / COLS);
+    const lines = [];
+    for (let i = 0; i < CATEGORIES.length; i += perRow) lines.push(CATEGORIES.slice(i, i + perRow));
+    const lineH = lines.map((l) => Math.max(...l.map(rowsOf)) * STEP + 0.55);
+    box.w = perRow * colW - 0.5;
+    box.h = lineH.reduce((a, b) => a + b, 0) + (lines.length - 1) * 0.35;
+    let y = box.h / 2;
+    lines.forEach((line, li) => {
+      line.forEach((cat, ci) => {
+        const x0 = -box.w / 2 + ci * colW + (COLS * STEP) / 2 - STEP / 2;
+        const members = tiles.filter((t) => t.cat.id === cat.id);
+        members.forEach((t, k) => {
+          t.slot.set(x0 + (k % COLS) * STEP - ((COLS - 1) * STEP) / 2 + STEP / 2, y - 0.55 - STEP / 2 - Math.floor(k / COLS) * STEP, 0);
+        });
+        if (!catLabels[cat.id]) catLabels[cat.id] = { label: makeLabel(cat.name, 'cat'), pos: new THREE.Vector3() };
+        catLabels[cat.id].pos.set(x0 + ((Math.min(COLS, members.length) - 1) * STEP) / 2, y - 0.22, 0);
+      });
+      y -= lineH[li] + 0.35;
+    });
+  }
+
+  // 처음 떠 있는 자리: 정돈 영역보다 넓은 공간에 고루 흩어 둡니다.
+  let seeded = false;
+  const bounds = new THREE.Vector3(1, 1, 1.4);
+  function seed() {
+    seeded = true;
+    tiles.forEach((t) => {
+      t.pos.set((R() - 0.5) * 2 * bounds.x, (R() - 0.5) * 2 * bounds.y, (R() - 0.5) * 2 * bounds.z);
+      t.vel.set(R() - 0.5, R() - 0.5, (R() - 0.5) * 0.4).multiplyScalar(0.35);
+      t.q.setFromEuler(new THREE.Euler(R() * 6, R() * 6, R() * 6));
+      t.spin.set(R() - 0.5, R() - 0.5, R() - 0.5).multiplyScalar(1.2);
+      t.trail.forEach((p) => p.copy(t.pos));
+    });
+  }
+
+  // ---------- 화면 글 ----------
   const tip = makeTip();
   let tipFor = -1;
   const bar = document.querySelector('.top .bar');
@@ -177,19 +269,32 @@ export function createPieces({ scene, featured, reduced }) {
   let fitTop = 0;
   let fitBottom = 0;
 
-  const eye = new THREE.Vector3();
+  // ---------- 상태 ----------
   const tmp = new THREE.Vector3();
-  const q = new THREE.Quaternion();
-  const euler = new THREE.Euler();
+  const tmp2 = new THREE.Vector3();
+  const dq = new THREE.Quaternion();
+  const ident = new THREE.Quaternion();
+  const inv = new THREE.Matrix4();
+  const camLocal = new THREE.Quaternion();
+  const localRay = new THREE.Ray();
+  const prevRay = new THREE.Ray();
   const raycaster = new THREE.Raycaster();
+  let mouseAt = -10;
+  let hasPrev = false;
+  const sweepV = new THREE.Vector3(); // 커서가 장면 속에서 움직인 속도
   let hover = -1;
   let picked = -1;
   let align = 0;
+  let nextLaunch = 0; // 한꺼번에 넘어가도 하나씩 차례로 날아가게
+  const shock = { x: 0.5, y: 0.5, t: 1 }; // (예전 충격파 효과 자리: 쓰지 않음)
 
   function hit(ray) {
-    if (!group.visible || align < 0.85) return -1;
+    if (!group.visible) return -1;
     raycaster.ray.copy(ray);
-    const h = raycaster.intersectObjects(tiles.map((t) => t.box), false)[0];
+    const h = raycaster.intersectObjects(
+      tiles.map((t) => t.body),
+      false
+    )[0];
     return h ? h.object.userData.index : -1;
   }
   function open(i) {
@@ -205,12 +310,65 @@ export function createPieces({ scene, featured, reduced }) {
     tip.querySelector('p').textContent = t.s.desc;
     tip.querySelector('small').textContent = touch ? '한 번 더 누르면 열립니다 ↗' : '누르면 새 탭에서 열립니다 ↗';
   }
+  // 손가락으로 누른 곳 둘레를 톡 밀어냅니다.
+  function poke(ray, power) {
+    localRay.copy(ray).applyMatrix4(inv);
+    tiles.forEach((t) => {
+      if (t.on) return;
+      localRay.closestPointToPoint(t.pos, tmp);
+      tmp2.subVectors(t.pos, tmp);
+      const d = tmp2.length();
+      if (d < 1.6 && d > 1e-4) {
+        t.vel.addScaledVector(tmp2.normalize(), (1 - d / 1.6) * power);
+        t.spin.x += (R() - 0.5) * power * 3;
+        t.spin.y += (R() - 0.5) * power * 3;
+      }
+    });
+  }
+
+  // 날아가는 경로: 염력에 들리듯 살짝 뒤로 끌렸다가, 부드럽게 휘어 제자리로 빨려 들어갑니다.
+  function launchTo(t, toSlot) {
+    const from = t.pos.clone();
+    const to = toSlot ? t.slot.clone() : null;
+    const side = new THREE.Vector3(R() - 0.5, R() - 0.5, 0).normalize().multiplyScalar(0.9 + R() * 0.8);
+    t.fly = {
+      t: 0,
+      dur: 0.85 + R() * 0.35,
+      from,
+      c1: from.clone().add(t.vel.clone().multiplyScalar(0.25)).add(new THREE.Vector3(0, 0, 0.9)).add(side),
+      c2: to ? to.clone().add(new THREE.Vector3(side.x * 0.4, side.y * 0.4, 1.2)) : null,
+      to,
+      q0: t.q.clone(),
+    };
+  }
+  const bez = (a, b, c, d, u, out) => {
+    const v = 1 - u;
+    return out
+      .copy(a)
+      .multiplyScalar(v * v * v)
+      .addScaledVector(b, 3 * v * v * u)
+      .addScaledVector(c, 3 * v * u * u)
+      .addScaledVector(d, u * u * u);
+  };
 
   return {
     id: 'pieces',
     group,
+    shock,
+    tiles, // 개발 중 검수용
     camera: { pos: [0, 0, 12], target: [0, 0, 0], center: true, offY: 0, offYP: 0, fitW: 7.6, fitWP: 7.2, fitH: 7.6 },
     hoverable(screen, project, ray) {
+      if (!group.visible) return false;
+      // 커서가 장면 속에서 얼마나 빨리 움직였는지(배지를 쳐 내는 힘)
+      localRay.copy(ray).applyMatrix4(inv);
+      if (hasPrev) {
+        tmp.copy(localRay.origin).addScaledVector(localRay.direction, 12);
+        tmp2.copy(prevRay.origin).addScaledVector(prevRay.direction, 12);
+        sweepV.add(tmp.sub(tmp2));
+      }
+      prevRay.copy(localRay);
+      hasPrev = true;
+      mouseAt = performance.now();
       hover = hit(ray);
       return hover >= 0;
     },
@@ -218,72 +376,233 @@ export function createPieces({ scene, featured, reduced }) {
       const i = hit(ray);
       if (i < 0) {
         picked = -1;
+        if (group.visible && touch) poke(ray, 2.2);
         return false;
       }
-      // 마우스는 바로 열고, 손가락은 첫 번째 누름에 설명을, 두 번째 누름에 엽니다.
       if (!touch || picked === i) open(i);
       picked = i;
       return true;
     },
-    update({ p, t, dt, camera, shift, viewH, width, height }) {
+    pointerDown() {
+      return false;
+    },
+    pointerMove() {},
+    pointerUp() {},
+    update({ p, t, dt, camera, shift, viewH, width, height, portrait }) {
       const sh = shift.pieces;
       group.visible = Math.abs(sh) < 1.05;
       if (!group.visible) {
         tip.classList.remove('on');
         hover = picked = -1;
+        hasPrev = false;
+        for (const k in catLabels) catLabels[k].label.alpha = 0;
         return;
       }
-      // 머리말 아래와 글 위 사이의 빈 공간을 재서, 로고가 그 한가운데에 들어가도록 크기와 높이를 맞춥니다.
-      const top = bar.getBoundingClientRect().bottom + 18;
-      const panelTop = panel.getBoundingClientRect().top - sh * height - 22;
+      layout(portrait);
+
+      // 머리말 아래와 글 위 사이의 빈 공간에 정돈된 배지가 들어가도록 크기와 높이를 맞춥니다.
+      const top = bar.getBoundingClientRect().bottom + 16;
+      const panelTop = panel.getBoundingClientRect().top - sh * height - 16;
       fitTop += (top - fitTop) * (fitTop ? damp(8, dt) : 1);
       fitBottom += (panelTop - fitBottom) * (fitBottom ? damp(8, dt) : 1);
-      const wpp = viewH / height; // 화면 1픽셀이 로고 평면에서 차지하는 길이
+      const wpp = viewH / height;
       const avail = Math.max(120, fitBottom - fitTop);
-      const s = Math.min(1.2, (avail * wpp) / SHAPE_H, ((width - 24) * wpp) / SHAPE_W);
+      const s = Math.min(1.25, (avail * wpp) / (box.h + 0.3), ((width - 24) * wpp) / (box.w + 0.4));
       const yc = (fitTop + fitBottom) / 2;
       group.scale.setScalar(s);
-      group.position.y = (height / 2 - yc) * wpp - SHAPE_CY * s - sh * viewH;
+      group.position.y = (height / 2 - yc) * wpp - sh * viewH;
       group.updateMatrixWorld();
-      // 스크롤이 내려가는 만큼 시점이 제자리로 돌아오며 조각이 맞춰집니다.
-      const target = easeIO((p.pieces - 0.04) / 0.5);
-      align += (target - align) * damp(reduced ? 20 : 6, dt);
-      const off = 1 - align;
-      euler.set(off * 0.55, off * 1.75, off * 0.22);
-      q.setFromEuler(euler);
-      eye.copy(camera.position);
-      group.worldToLocal(eye);
-      const lock = clamp((align - 0.93) / 0.07);
+      inv.copy(group.matrixWorld).invert();
+      // 떠다니는 공간: 화면 폭 전체, 글 위쪽까지
+      bounds.set((width * wpp) / s / 2 - 0.5, (avail * wpp) / s / 2 + 0.2, 1.4);
+      if (!seeded) seed();
+      camLocal.copy(camera.quaternion);
+
+      // 스크롤이 내려가는 만큼 배지가 하나씩 정돈 자리로 끌려갑니다(범주 순서대로, 조금씩 엇갈려).
+      const target = reduced ? (p.pieces > 0.3 ? 1 : 0) : smoothstep(0.12, 0.62, p.pieces);
+      align = target;
+      const n = tiles.length;
+
+      // 커서 쓸기 힘(마우스가 최근에 움직였을 때만)
+      const live = !touch && performance.now() - mouseAt < 300;
+      const sweep = Math.min(sweepV.length() / Math.max(dt, 1e-3), 40);
+      if (live && sweep > 0.3) sweepV.normalize();
+
       tiles.forEach((tile, i) => {
-        // 정면에서 보면 로고 위 점과 겹치는 자리: L + (눈 - L) × 깊이
-        tmp.subVectors(eye, tile.L).multiplyScalar(tile.depth).add(tile.L);
-        tmp.applyQuaternion(q);
-        tmp.x += Math.sin(t * 0.5 + tile.ph) * 0.18 * off;
-        tmp.y += Math.cos(t * 0.4 + tile.ph) * 0.18 * off;
-        tile.holder.position.copy(tmp);
-        tile.holder.quaternion.copy(camera.quaternion);
+        const order = (CATEGORIES.findIndex((c) => c.id === tile.cat.id) * 8 + (i % 8)) / (CATEGORIES.length * 8);
+        const want = align > 0.02 + order * 0.9;
+        if (want !== tile.on && t >= nextLaunch) {
+          nextLaunch = t + (reduced ? 0 : 0.03);
+          tile.on = want;
+          if (reduced) {
+            tile.fly = null;
+            if (want) tile.pos.copy(tile.slot);
+          } else launchTo(tile, want);
+        }
+
+        if (tile.fly) {
+          // ---- 염력 이동 ----
+          const f = tile.fly;
+          f.t += dt / f.dur;
+          const u = easeIO(f.t);
+          if (f.to) {
+            bez(f.from, f.c1, f.c2, f.to, u, tmp);
+            tile.vel.subVectors(tmp, tile.pos).divideScalar(Math.max(dt, 1e-3));
+            tile.pos.copy(tmp);
+            tile.q.copy(f.q0).slerp(ident, easeIO(f.t * 1.15));
+          } else {
+            // 풀려날 때: 들려 있던 힘이 빠지며 바깥으로 흩어집니다.
+            tile.vel.add(tmp.set(R() - 0.5, R() - 0.5, (R() - 0.5) * 0.5).multiplyScalar(dt * 6));
+            tile.pos.addScaledVector(tile.vel, dt);
+            f.t = 1;
+          }
+          if (f.t >= 1) {
+            if (f.to) {
+              tile.pos.copy(f.to);
+              tile.vel.set(0, 0, 0);
+              tile.wob = 1;
+            } else {
+              tile.vel.add(tmp.set(R() - 0.5, R() - 0.5, (R() - 0.5) * 0.4).multiplyScalar(1.6));
+              tile.spin.set(R() - 0.5, R() - 0.5, R() - 0.5).multiplyScalar(2.4);
+            }
+            tile.fly = null;
+          }
+        } else if (tile.on) {
+          // ---- 정돈된 자리: 도착할 때 살짝 출렁이고, 그 뒤엔 숨 쉬듯 미세하게만 ----
+          tile.wob = Math.max(0, tile.wob - dt * 2.2);
+          tile.pos.copy(tile.slot);
+          tile.pos.z += Math.sin(tile.wob * 9) * tile.wob * 0.12 + (reduced ? 0 : Math.sin(t * 0.8 + tile.seed) * 0.03);
+          tile.q.slerp(ident, damp(10, dt));
+          tile.vel.set(0, 0, 0);
+        } else {
+          // ---- 무중력 ----
+          // 아주 느린 흐름(멈추지 않게)과 공간 가장자리의 부드러운 벽
+          const w = tile.seed;
+          tile.vel.x += Math.sin(t * 0.21 + w) * 0.05 * dt;
+          tile.vel.y += Math.cos(t * 0.17 + w * 1.3) * 0.05 * dt;
+          for (const ax of ['x', 'y', 'z']) {
+            const lim = bounds[ax];
+            const o = Math.abs(tile.pos[ax]) - lim;
+            if (o > 0) tile.vel[ax] -= Math.sign(tile.pos[ax]) * o * 3 * dt;
+          }
+          // 커서에 쓸리면 밀려나고 돕니다.
+          // 천천히 올려 두면(가리키기) 멈추고, 빠르게 휘저으면 가리키던 배지도 튕겨 나갑니다.
+          const swipe = live && sweep > 4;
+          if (live && sweep > 0.3 && (i !== hover || swipe)) {
+            localRay.closestPointToPoint(tile.pos, tmp);
+            tmp2.subVectors(tile.pos, tmp);
+            const d = tmp2.length();
+            if (d < 1.6) {
+              const k = (1 - d / 1.6) ** 1.5 * Math.min(sweep, 25) * dt;
+              tile.vel.addScaledVector(sweepV, k * 2.4).addScaledVector(tmp2.normalize(), k * 1.2);
+              tile.spin.x += -sweepV.y * k * 7;
+              tile.spin.y += sweepV.x * k * 7;
+              tile.spin.z += (R() - 0.5) * k * 6;
+            }
+          }
+          // 너무 빠르지 않게, 아주 약한 저항
+          const sp = tile.vel.length();
+          if (sp > 6) tile.vel.multiplyScalar(6 / sp);
+          tile.vel.multiplyScalar(1 - dt * (sp > 0.6 ? 0.9 : 0.04));
+          tile.spin.multiplyScalar(1 - dt * (tile.spin.length() > 1.5 ? 0.8 : 0.02));
+          // 손댄 배지는 멈춰서 정면을 봅니다(설명을 읽을 수 있게).
+          if ((i === hover && !swipe) || i === picked) {
+            tile.vel.multiplyScalar(1 - damp(8, dt));
+            tile.spin.multiplyScalar(1 - damp(8, dt));
+            tile.q.slerp(ident, damp(6, dt));
+          }
+          tile.pos.addScaledVector(tile.vel, dt);
+          dq.setFromEuler(new THREE.Euler(tile.spin.x * dt, tile.spin.y * dt, tile.spin.z * dt));
+          tile.q.multiply(dq).normalize();
+        }
+
+        // 서로 겹치지 않게 살짝 밀어냅니다(떠다닐 때만).
+        if (!tile.on && !tile.fly) {
+          for (let j = i + 1; j < n; j++) {
+            const o = tiles[j];
+            if (o.on || o.fly) continue;
+            tmp.subVectors(tile.pos, o.pos);
+            const d = tmp.length();
+            if (d < B * 2.1 && d > 1e-4) {
+              tmp.multiplyScalar(((B * 2.1 - d) / d) * 2.5 * dt);
+              tile.vel.add(tmp);
+              o.vel.sub(tmp);
+            }
+          }
+        }
+
+        tile.speed = tile.fly ? tile.vel.length() : 0;
         tile.hot += ((i === hover || i === picked ? 1 : 0) - tile.hot) * damp(12, dt);
-        // 가까운 조각은 작게 해서, 맞춰졌을 때 모두 같은 크기로 보이게 합니다.
-        tile.holder.scale.setScalar((1 - tile.depth) * (1 + tile.hot * 0.3));
-        tile.face.material.color.copy(tile.hue).multiplyScalar(0.85 + lock * 0.5 + tile.hot * 0.9);
+        tile.holder.position.copy(tile.pos);
+        // 정면은 카메라 쪽(그룹 기준으로 회전)
+        tile.holder.quaternion.copy(tile.q);
+        tile.holder.scale.setScalar(1 + tile.hot * 0.2);
+        tile.face.material.color.copy(tile.hue).multiplyScalar(1.05 + tile.hot * 0.4);
+
+        // 잔상 기록: 날아가는 동안만 새 자리가 쌓이고, 아니면 꼬리가 몸 쪽으로 줄어듭니다.
+        const tr = tile.trail;
+        const tt = tile.trailT;
+        for (let j = TRAIL - 1; j > 0; j--) {
+          tr[j].copy(tr[j - 1]);
+          tt[j] = tt[j - 1];
+        }
+        tr[0].copy(tile.pos);
+        tt[0] = t;
+        if (!tile.fly) for (let j = 1; j < TRAIL; j++) tr[j].lerp(tile.pos, damp(14, dt));
+        tile.trailOn += ((tile.fly ? 1 : 0) - tile.trailOn) * damp(tile.fly ? 10 : 3, dt);
       });
-      trace.material.color.set('#ffc86b').multiplyScalar(0.32 * lock);
-      beads.forEach((b, i) => {
-        const k = clamp((lock - i * 0.12) / 0.6);
-        b.mat.opacity = k;
-        b.core.scale.setScalar(0.6 + 0.4 * k);
-        b.mat.color.set('#ffc98a').multiplyScalar(0.62 + 0.2 * k);
-        b.halo.material.opacity = k * 0.16;
+      sweepV.set(0, 0, 0);
+
+      // 잔상 띠를 채웁니다.
+      tiles.forEach((tile, k) => {
+        const tr = tile.trail;
+        const tt = tile.trailT;
+        const on = tile.trailOn;
+        let last = 0;
+        for (let j = 0; j < TRAIL; j++) {
+          // SPAN보다 오래된 점은 마지막 남은 점에 겹쳐 둡니다(보이지 않음).
+          const age = t - tt[j];
+          if (age <= SPAN) last = j;
+          const a = tr[last];
+          const b = tr[Math.min(TRAIL - 1, j + 1)];
+          const c = tr[Math.max(0, j - 1)];
+          tmp.subVectors(c, b);
+          tmp.set(-tmp.y, tmp.x, 0);
+          const len = tmp.length();
+          const fall = age <= SPAN ? 1 - age / SPAN : 0;
+          const wdt = B * 0.5 * (0.35 + 0.65 * fall);
+          if (len > 1e-5) tmp.multiplyScalar(wdt / len);
+          else tmp.set(0, 0, 0);
+          const v = (k * TRAIL + j) * 2;
+          tPos[v * 3] = a.x + tmp.x;
+          tPos[v * 3 + 1] = a.y + tmp.y;
+          tPos[v * 3 + 2] = a.z - 0.05;
+          tPos[v * 3 + 3] = a.x - tmp.x;
+          tPos[v * 3 + 4] = a.y - tmp.y;
+          tPos[v * 3 + 5] = a.z - 0.05;
+          const al = on * fall * fall * 0.55;
+          for (const vv of [v, v + 1]) {
+            tCol[vv * 4] = tile.hue.r;
+            tCol[vv * 4 + 1] = tile.hue.g;
+            tCol[vv * 4 + 2] = tile.hue.b;
+            tCol[vv * 4 + 3] = al;
+          }
+        }
       });
-      trace.visible = lock > 0.001;
-      const apex = tiles[17];
-      if (apex) {
-        apexGlow.position.copy(apex.holder.position);
-        apexGlow.material.opacity = lock * 0.22;
-        apexGlow.scale.setScalar(1.3 * (1 - apex.depth));
+      trailGeo.attributes.position.needsUpdate = true;
+      trailGeo.attributes.color.needsUpdate = true;
+
+      // 범주 이름: 정돈된 만큼만 보입니다.
+      for (const k in catLabels) {
+        const cl = catLabels[k];
+        const members = tiles.filter((x) => x.cat.id === k);
+        const settled = members.filter((x) => x.on && !x.fly).length / members.length;
+        cl.label.pos.copy(cl.pos);
+        group.localToWorld(cl.label.pos);
+        cl.label.alpha = settled * clamp(1 - Math.abs(sh) * 2.5);
       }
 
-      // 설명 카드: 조각의 로고 바깥쪽에 띄웁니다.
+      // 설명 카드
       const shown = hover >= 0 ? hover : picked;
       if (shown >= 0 && Math.abs(sh) < 0.4) {
         fillTip(shown);
@@ -293,28 +612,21 @@ export function createPieces({ scene, featured, reduced }) {
         tmp.project(camera);
         const x = (tmp.x + 1) * 0.5 * width;
         const y = (1 - tmp.y) * 0.5 * height;
-        const gap = 34;
+        const gap = 30;
         const w = tip.offsetWidth;
         const h = tip.offsetHeight;
-        let tx = tile.side === 'left' ? x - gap - w : tile.side === 'right' ? x + gap : x - w / 2;
-        let ty = tile.side === 'top' ? y - gap - h : y - h / 2;
-        // 좁은 화면에서 옆에 자리가 없으면 위나 아래로 옮깁니다.
+        let tx = x < width / 2 ? x + gap : x - gap - w;
+        let ty = y - h / 2;
         if (tx < 8 || tx + w > width - 8) {
           tx = clamp(x - w / 2, 8, width - 8 - w);
           ty = y > height * 0.4 ? y - gap - h : y + gap;
         }
-        // 위쪽 머리글에 가리면 옆으로, 옆에도 자리가 없으면 조각 아래로 내립니다.
         const minY = bar.getBoundingClientRect().bottom + 10;
-        if (ty < minY) {
-          if (x + gap + w < width - 8) (tx = x + gap), (ty = y - h / 2);
-          else if (x - gap - w > 8) (tx = x - gap - w), (ty = y - h / 2);
-          else ty = y + gap;
-          ty = Math.max(ty, minY);
-        }
-        ty = Math.min(ty, height - h - 8);
+        ty = clamp(ty, minY, height - h - 8);
         tip.style.transform = `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px)`;
         tip.classList.add('on');
       } else tip.classList.remove('on');
     },
   };
 }
+

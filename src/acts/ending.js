@@ -8,14 +8,15 @@ const easeIO = (t) => {
 const ramp01 = (v, a, b) => clamp((v - a) / (b - a));
 
 // 끝맺음: 카드를 골랐다면, 스크롤을 내리는 만큼 카드 앞면 표시의 세 점이 빛 구슬로 떨어져 나와
-// 마지막 화면 로고의 세 구슬 자리로 날아갑니다. 닿는 순간 로고의 구슬이 하나씩 켜집니다.
+// 마지막 화면 로고의 꼭짓점 구슬과 두 고리 자리로 날아갑니다. 닿는 순간 그 자리가 하나씩 켜집니다
+// (고리는 빛 구슬이 고리 구멍 속으로 작아지며 들어갑니다).
 // 처음 본 로고로 돌아와 이야기가 닫힙니다. 스크롤을 되돌리면 구슬도 카드로 돌아갑니다.
 export function createEnding({ scene, pack, logo, reduced }) {
   const geo = new THREE.SphereGeometry(1, 32, 20);
   const orbs = [0, 1, 2].map(() => {
-    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffe6c2').multiplyScalar(1.15), transparent: true, opacity: 0 });
+    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffffff').multiplyScalar(1.1), transparent: true, opacity: 0 });
     const core = new THREE.Mesh(geo, mat);
-    const halo = glowSprite('#ffc86b', 1, 0);
+    const halo = glowSprite('#ffffff', 1, 0);
     halo.material.depthTest = false;
     halo.renderOrder = 20;
     core.renderOrder = 21;
