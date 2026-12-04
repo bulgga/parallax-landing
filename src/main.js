@@ -5,7 +5,7 @@ import { createStars } from './stars.js';
 import { createLogo } from './acts/logo.js';
 import { studioEnvironment } from './look.js';
 import { createPack } from './acts/pack.js';
-import { createFlow, FEATURED } from './acts/flow.js';
+import { createFlow, FEATURED, SCREEN_LAYER } from './acts/flow.js';
 import { iconSVG } from './icons.js';
 import { createPieces } from './acts/pieces.js';
 import { createEnding } from './acts/ending.js';
@@ -93,7 +93,8 @@ const shockPass = new ShaderPass({
 });
 shockPass.enabled = false;
 composer.addPass(shockPass);
-const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), coarse ? 0.5 : 0.6, 0.55, 0.9);
+// 번짐 반경은 작게: 빛이 선 둘레에만 좁게 맺혀야 또렷해 보입니다(넓으면 화면 전체가 뿌옇게 일렁임).
+const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), coarse ? 0.5 : 0.6, 0.18, 0.92);
 // 번짐은 흐릿해도 티가 나지 않으므로 절반 해상도에서 계산합니다(가장 무거운 단계).
 const bloomSetSize = bloom.setSize.bind(bloom);
 bloom.setSize = (w, h) => bloomSetSize(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2)));
@@ -195,12 +196,122 @@ function measure() {
   }
 }
 
+// ---------- 배지 정돈 동안 스크롤 붙잡기 ----------
+// 배지 구간에서 정해 둔 자리까지 내려오면 화면을 그 자리에 세워 두고, 배지가 모두 제자리에 앉을 때까지 기다립니다.
+// 다 앉은 뒤에도 아래로 두 번 더 스크롤해야 다음 구간으로 내려갑니다. 위로 올리는 것은 언제든 됩니다.
+// state: free(정돈 전) → hold(붙잡고 정돈 중) → armed(정돈 끝, 두 번 기다림) → done(풀림)
+const HOLD_AT = 0.8; // 배지 구간 고정 무대가 이만큼 지나간 자리에서 붙잡습니다.
+const EXTRA_STEPS = 2;
+const hold = { state: 'free', y: 0, steps: 0, acc: 0, lastStep: 0, settledAt: 0, touchY: null, skipUntil: 0, skipTo: 0 };
+function holdY() {
+  const el = sections.pieces;
+  return el.offsetTop + HOLD_AT * Math.max(1, el.offsetHeight - innerHeight);
+}
+const holding = () => hold.state === 'hold' || hold.state === 'armed';
+// 아래로 한 번 스크롤한 것으로 셉니다(정돈이 끝난 뒤에만, 너무 잦은 입력은 한 번으로).
+function holdStep(amount) {
+  if (hold.state !== 'armed') return;
+  hold.acc += amount;
+  const now = performance.now();
+  if (hold.acc < 60 || now - hold.lastStep < 180) return;
+  hold.acc = 0;
+  hold.lastStep = now;
+  if (++hold.steps >= EXTRA_STEPS) hold.state = 'done';
+}
+function updateHold() {
+  const y = scrollY;
+  hold.y = holdY();
+  // 메뉴·링크로 건너뛰는 중에는 붙잡지 않고, 배지만 서둘러 앉힙니다.
+  if (performance.now() < hold.skipUntil) {
+    // 목적지에 닿으면 건너뛰기를 끝냅니다.
+    if (Math.abs(y - hold.skipTo) < 4) {
+      hold.skipUntil = 0;
+      hold.state = y >= hold.y - 2 ? 'done' : 'free';
+    }
+  } else if (hold.state === 'free' && y > hold.y + innerHeight * 0.6) {
+    // 이미 훨씬 아래에 있으면(새로 고침 등) 붙잡지 않습니다.
+    hold.state = 'done';
+  } else if (hold.state === 'free' && y >= hold.y - 1) {
+    hold.state = 'hold';
+    hold.steps = 0;
+    hold.acc = 0;
+    hold.settledAt = 0;
+    if (y > hold.y + 1) scrollTo(0, hold.y);
+  } else if (y < hold.y - innerHeight * 0.12) {
+    // 위로 올라가 정돈 자리를 벗어나면 처음으로 돌아갑니다(배지가 다시 흩어집니다).
+    hold.state = 'free';
+  }
+  if (hold.state === 'hold' && pieces.settled()) {
+    // 마지막 배지가 앉으며 출렁이는 동안은 조금 더 기다립니다.
+    hold.settledAt ||= clock;
+    if (clock - hold.settledAt > 0.35) {
+      hold.state = 'armed';
+      hold.lastStep = performance.now();
+    }
+  }
+  if (holding() && scrollY > hold.y + 1) scrollTo(0, hold.y);
+  pieces.hold = hold.state !== 'free';
+  pieces.rush = performance.now() < hold.skipUntil;
+}
+const DOWN_KEYS = new Set(['ArrowDown', 'PageDown', 'End', ' ', 'Spacebar']);
+addEventListener(
+  'wheel',
+  (e) => {
+    if (!holding() || e.deltaY <= 0 || e.ctrlKey) return;
+    e.preventDefault();
+    holdStep(e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? innerHeight : 1));
+  },
+  { passive: false }
+);
+addEventListener('keydown', (e) => {
+  if (!holding() || !DOWN_KEYS.has(e.key) || (e.key === ' ' && e.shiftKey)) return;
+  if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable]')) return;
+  e.preventDefault();
+  holdStep(1000);
+});
+addEventListener('touchstart', (e) => (hold.touchY = e.touches[0]?.clientY ?? null), { passive: true });
+addEventListener(
+  'touchmove',
+  (e) => {
+    if (!holding() || hold.touchY == null) return;
+    const dy = hold.touchY - e.touches[0].clientY;
+    if (dy > 0) e.preventDefault();
+  },
+  { passive: false }
+);
+addEventListener(
+  'touchend',
+  (e) => {
+    if (!holding() || hold.touchY == null) return;
+    const dy = hold.touchY - (e.changedTouches[0]?.clientY ?? hold.touchY);
+    hold.touchY = null;
+    if (dy > 30) holdStep(1000);
+  },
+  { passive: true }
+);
+addEventListener('scroll', () => {
+  if (holding() && performance.now() >= hold.skipUntil && scrollY > hold.y + 1) scrollTo(0, hold.y);
+}, { passive: true });
+// 메뉴·링크로 정돈 자리를 건너뛸 때 부릅니다.
+function skipHold(target) {
+  if (target > holdY() - 2) {
+    hold.skipUntil = performance.now() + 6000;
+    hold.skipTo = Math.min(target, document.documentElement.scrollHeight - innerHeight);
+    hold.state = 'done';
+  }
+}
+// 건너뛰는 도중에 직접 스크롤하면 건너뛰기를 멈추고 평소대로 돌아갑니다.
+for (const ev of ['wheel', 'touchstart', 'keydown']) addEventListener(ev, (e) => {
+  if (e.isTrusted) hold.skipUntil = 0;
+}, { passive: true, capture: true });
+
 // 구간 안의 단계 문장 바꾸기
 const stepState = {};
 function updateSteps() {
   for (const [id, list] of Object.entries(steps)) {
     if (!list.length) continue;
-    const idx = Math.min(list.length - 1, Math.floor(P[id] * list.length * 0.999));
+    // 배지 구간의 둘째 문장은 정돈이 시작될 때 나옵니다.
+    const idx = id === 'pieces' ? (hold.state === 'free' ? 0 : 1) : Math.min(list.length - 1, Math.floor(P[id] * list.length * 0.999));
     if (stepState[id] === idx) continue;
     stepState[id] = idx;
     list.forEach((el, i) => el.classList.toggle('on', i === idx));
@@ -216,6 +327,8 @@ const blendTarget = new THREE.Vector3();
 const off = { x: 0, y: 0 };
 const pushDir = new THREE.Vector3();
 const pointer = { x: 0, y: 0, sx: 0, sy: 0 };
+// 장면별로 제자리일 때의 화면 높이(computeRestViewH가 채움)
+const restViewH = {};
 let width = 1;
 let height = 1;
 let portrait = false;
@@ -223,22 +336,47 @@ let portrait = false;
 // 화면 해상도 배율: 그래픽 카드가 버거워하면 조금씩 낮추고, 여유가 생기면 되돌립니다.
 // 몇 초마다 세 프레임만 그래픽 카드가 그리기를 마칠 때까지 기다려 실제로 걸린 시간을 잽니다
 // (절전 모드처럼 화면 갱신만 느려진 경우와 구별하려고, 프레임 간격 대신 이렇게 잽니다).
-const PR_MAX = Math.min(devicePixelRatio, 1.5);
-const PR_MIN = Math.min(PR_MAX, 1); // 1배 아래로는 내리지 않습니다(흐릿해 보임).
+// 화면 배율(브라우저 확대·모니터 이동)이 바뀌면 상한도 다시 정합니다.
+const prLimit = () => Math.min(devicePixelRatio, 1.5);
+let PR_MAX = prLimit();
+let PR_MIN = Math.min(PR_MAX, 1); // 1배 아래로는 내리지 않습니다(흐릿해 보임).
 let prNow = PR_MAX;
-let prCeil = PR_MAX;
+let prCeil = PR_MAX; // 올려 봤다가 바로 버거워진 단계는 다시 올리지 않습니다.
+const r2 = (v) => Math.round(v * 100) / 100; // 0.1씩 더하고 빼며 생기는 소수 오차를 없앱니다.
 const gl = renderer.getContext();
 const probePx = new Uint8Array(4);
-const perf = { next: 2.5, left: 0, min: 1e9, good: 0 };
+// slow: 연달아 느렸던 횟수, raisedAt: 마지막으로 해상도를 올린 시각
+const perf = { next: 2.5, left: 0, min: 1e9, good: 0, slow: 0, raisedAt: -1e9 };
+// 바꿀 일이 생기면 표시만 해 두고, 다음 프레임을 그리기 직전에 바꿉니다.
+// (그린 직후에 캔버스 크기를 바꾸면 방금 그린 그림이 지워져 검은 프레임이 한 번 나갑니다.)
+const pending = { size: false, pr: false };
 const gpuSync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, probePx);
+// 한 프레임 그리기: 후처리를 거친 장면 위에, 시연 영상 판만 원래 색 그대로 덧그립니다
+// (영상이 색 보정과 빛 번짐을 거치면 흰 화면이 회색으로 가라앉습니다).
+function drawFrame() {
+  composer.render();
+  if (!flow.group.visible) return;
+  // 배경색이 있으면 그릴 때마다 화면을 지우므로, 덧그리는 동안만 배경을 비웁니다.
+  const bg = scene.background;
+  scene.background = null;
+  camera.layers.set(SCREEN_LAYER);
+  renderer.autoClear = false;
+  renderer.setRenderTarget(null);
+  renderer.render(scene, camera);
+  renderer.autoClear = true;
+  camera.layers.set(0);
+  scene.background = bg;
+}
 function measuredRender() {
-  if (document.hidden || clock < perf.next) {
-    composer.render();
+  // 인트로처럼 잠깐 무거운 장면은 재지 않습니다(그 순간 때문에 해상도가 깎이지 않게).
+  if (document.hidden || clock < perf.next || logo.intro.active) {
+    if (logo.intro.active) perf.next = Math.max(perf.next, clock + 1.5);
+    drawFrame();
     return;
   }
   gpuSync();
   const t0 = performance.now();
-  composer.render();
+  drawFrame();
   gpuSync();
   perf.min = Math.min(perf.min, performance.now() - t0);
   if (++perf.left < 3) return;
@@ -248,37 +386,106 @@ function measuredRender() {
   perf.left = 0;
   perf.next = clock + 3;
   if (avg > 16 && prNow > PR_MIN) {
-    prCeil = Math.max(PR_MIN, prNow - 0.1);
-    prNow = Math.max(PR_MIN, prNow - (avg > 24 ? 0.25 : 0.1));
     perf.good = 0;
+    // 영상 첫 해독·빛 기둥처럼 잠깐 무거운 순간이 아닌지, 조금 뒤 한 번 더 재서 연달아 느릴 때만 내립니다.
+    if (++perf.slow < 2) {
+      perf.next = clock + 1.5;
+      return;
+    }
+    perf.slow = 0;
+    // 방금 올린 단계에서 바로 버거워졌다면 그 단계가 이 기기의 한계이므로 상한을 낮춥니다.
+    // 그렇지 않으면 상한은 그대로 두어, 장면이 가벼워지면 원래 해상도까지 되돌아갈 수 있게 합니다.
+    if (clock - perf.raisedAt < 12) prCeil = r2(Math.max(PR_MIN, prNow - 0.1));
+    prNow = r2(Math.max(PR_MIN, prNow - (avg > 24 ? 0.25 : 0.1)));
     perf.next = clock + 1;
-    resize();
-  } else if (avg < 10 && prNow < prCeil) {
+    pending.pr = true;
+    return;
+  }
+  perf.slow = 0;
+  if (avg < 10 && prNow < prCeil) {
     if (++perf.good >= 3) {
-      prNow = Math.min(prCeil, prNow + 0.1);
+      prNow = r2(Math.min(prCeil, prNow + 0.1));
       perf.good = 0;
-      resize();
+      perf.raisedAt = clock;
+      pending.pr = true;
     }
   } else perf.good = 0;
+}
+
+// 해상도 배율만 바꿉니다: 화면 크기와 무관한 배경 굽기는 건너뜁니다.
+function applyPixelRatio() {
+  renderer.setPixelRatio(prNow);
+  renderer.setSize(width, height, false);
+  const pr = renderer.getPixelRatio();
+  backdrop.uniforms.uPR.value = pr;
+  backdrop.uniforms.uRes.value.set(width * pr, height * pr);
+  composer.setPixelRatio(pr);
+  composer.setSize(width, height);
 }
 
 function resize() {
   width = innerWidth;
   height = innerHeight;
   portrait = width / height < 0.85;
-  renderer.setPixelRatio(prNow);
-  renderer.setSize(width, height, false);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
-  backdrop.uniforms.uPR.value = renderer.getPixelRatio();
-  backdrop.uniforms.uRes.value.set(width * renderer.getPixelRatio(), height * renderer.getPixelRatio());
-  composer.setPixelRatio(renderer.getPixelRatio());
-  composer.setSize(width, height);
+  applyPixelRatio();
   bloom.resolution.set(width / 2, height / 2);
   backdrop.bake(renderer, width, height);
+  computeRestViewH();
 }
-addEventListener('resize', resize);
+
+// 표시해 둔 변경을 그리기 직전에 한꺼번에 적용합니다.
+function applyPending() {
+  if (pending.size) {
+    syncDPR();
+    resize();
+  } else if (pending.pr) applyPixelRatio();
+  pending.size = pending.pr = false;
+}
+addEventListener('resize', () => (pending.size = true));
+
+// 화면 배율이 바뀌면 상한을 새로 정합니다. 최고 해상도로 그리던 중이었다면 새 최고값으로 맞춥니다.
+// 배율 변경 알림과 창 크기 변경 양쪽에서 확인합니다(브라우저에 따라 한쪽만 오기도 합니다).
+function syncDPR() {
+  const max = prLimit();
+  if (max === PR_MAX) return;
+  const atMax = prNow >= PR_MAX;
+  PR_MAX = max;
+  PR_MIN = Math.min(PR_MAX, 1);
+  prCeil = PR_MAX;
+  prNow = atMax ? PR_MAX : r2(Math.min(PR_MAX, Math.max(PR_MIN, prNow)));
+  perf.good = perf.slow = 0;
+}
+function watchDPR() {
+  matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
+    'change',
+    () => {
+      pending.size = true;
+      watchDPR();
+    },
+    { once: true }
+  );
+}
+watchDPR();
 resize();
+
+// 한 장면이 화면을 혼자 차지하고 제자리에 있을 때의 화면 높이(장면 단위, 시선 거리에서).
+// 장면이 바뀌며 카메라가 다가가거나 물러나는 동안에도, 드나드는 물체를 이 비율로 맞춰 글과 같은 크기로 움직이게 합니다.
+function computeRestViewH() {
+  for (const a of acts) {
+    const c = a.camera;
+    const dist = Math.hypot(c.pos[0] - c.target[0], c.pos[1] - c.target[1], c.pos[2] - c.target[2]);
+    const ox = portrait || c.center ? 0 : c.offX;
+    const oy = portrait ? c.offYP ?? c.offY : c.center ? c.offY : 0;
+    const fitW = portrait ? c.fitWP || 8.4 : c.fitW || 9.2;
+    const fitH = (portrait ? c.fitHP ?? c.fitH : c.fitH) || 7.6;
+    const visW = 2 * TAN * camera.aspect * dist;
+    const visH = 2 * TAN * dist;
+    const k = Math.max(1, fitW / (visW * (1 - 2.7 * Math.abs(ox))), fitH / (visH * (1 - 1.6 * Math.abs(oy))));
+    restViewH[a.id] = visH * k;
+  }
+}
 
 function updateCamera(dt) {
   let sum = 0;
@@ -297,7 +504,7 @@ function updateCamera(dt) {
     ox += (portrait || c.center ? 0 : c.offX) * w;
     oy += (portrait ? c.offYP ?? c.offY : c.center ? c.offY : 0) * w;
     fitW += (portrait ? c.fitWP || 8.4 : c.fitW || 9.2) * w;
-    fitH += (c.fitH || 7.6) * w;
+    fitH += ((portrait ? c.fitHP ?? c.fitH : c.fitH) || 7.6) * w;
     sum += w;
   }
   if (sum < 1e-3) return;
@@ -459,11 +666,14 @@ if (coarse && window.DeviceOrientationEvent) {
 }
 
 // ---------- 패널 조작 ----------
+// 구간으로 건너뛸 때 구간 머리에서 얼마나 더 내려갈지: 첫 화면과 대표 서비스(한 화면씩 이어 붙인 구간)는 머리 그대로.
+const jumpPad = (id) => (id === 'hero' || id === 'flow' ? 0 : innerHeight * 0.35);
 const dots = [...document.querySelectorAll('.dots button')];
 dots.forEach((d) =>
   d.addEventListener('click', () => {
     const el = sections[d.dataset.go];
-    const target = el.offsetTop + (d.dataset.go === 'hero' ? 0 : innerHeight * 0.35);
+    const target = el.offsetTop + jumpPad(d.dataset.go);
+    skipHold(target);
     scrollTo({ top: target, behavior: reduced ? 'auto' : 'smooth' });
   })
 );
@@ -471,7 +681,9 @@ document.querySelectorAll('[data-jump]').forEach((a) =>
   a.addEventListener('click', (e) => {
     e.preventDefault();
     const el = sections[a.dataset.jump];
-    scrollTo({ top: el.offsetTop + innerHeight * 0.35, behavior: reduced ? 'auto' : 'smooth' });
+    const target = el.offsetTop + jumpPad(a.dataset.jump);
+    skipHold(target);
+    scrollTo({ top: target, behavior: reduced ? 'auto' : 'smooth' });
   })
 );
 document.querySelector('.brand').addEventListener('click', (e) => {
@@ -493,12 +705,14 @@ function updateDots() {
 
 // ---------- 루프 ----------
 let last = performance.now();
-const ctx = { w: W, p: P, shift: S, viewH: 1, t: 0, dt: 0, camera, reduced, portrait, pointer: { x: 0, y: 0 } };
+const ctx = { w: W, p: P, shift: S, viewH: 1, restViewH, t: 0, dt: 0, camera, reduced, portrait, pointer: { x: 0, y: 0 } };
 function tick(now) {
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
   last = now;
   clock += dt;
+  applyPending();
   measure();
+  updateHold();
   updateSteps();
   updateDots();
   updateCamera(dt);

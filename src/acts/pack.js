@@ -86,6 +86,7 @@ export function createPack({ onState, onReveal }) {
 
   // ---------- 팩 ----------
   let packMat = null;
+  let packArt = null; // 가루 색을 뽑을 팩 그림(캔버스)
   const pack = new THREE.Group();
   const lowerCenter = (TEAR_Y - PH / 2) / 2;
   const stripCenter = (TEAR_Y + PH / 2) / 2;
@@ -109,7 +110,9 @@ export function createPack({ onState, onReveal }) {
   // 팩 그림은 코드로 그립니다: 검은 은박 위의 연주시차 그림. 색은 흰 빛이 은박에서 갈라질 때만 나옵니다.
   function buildPack() {
     const art = packTextures();
-    packMat = holoMaterial(art.map, art.mask, { foil: 0.8, tint: '#e9ebf0', sparkle: 0.25 });
+    // 넓은 광택(glare)은 검은 팩을 뿌옇게 덮으므로 약하게, 대신 잘게 반짝이는 은가루(sparkle)를 켭니다.
+    packMat = holoMaterial(art.map, art.mask, { foil: 0.8, tint: '#e9ebf0', sparkle: 0.9, glare: 0.25 });
+    packArt = art.map.image;
     packMat.uniforms.uSize.value.set(PW, PH);
     lower.add(
       new THREE.Mesh(pillow(-PH / 2, TEAR_Y, true, lowerCenter), packMat),
@@ -185,8 +188,9 @@ export function createPack({ onState, onReveal }) {
     frontArt = frontArt || cardFrontTextures();
     const back = cardBackTextures(c.i);
     // 검은 유리판에 은빛 음각: 색은 기울일 때 은박에서 갈라지는 빛뿐입니다.
-    c.mat = holoMaterial(frontArt.map, frontArt.mask, { foil: 1.0, tint: '#ffffff', sparkle: 0 });
-    c.backMat = holoMaterial(back.map, back.mask, { foil: 0.9, tint: '#ffffff', sparkle: 0 });
+    // 넓고 흐린 광택(glare)은 화면을 뿌옇게 만들어 약하게 둡니다.
+    c.mat = holoMaterial(frontArt.map, frontArt.mask, { foil: 0.8, tint: '#ffffff', sparkle: 0, glare: 0.3 });
+    c.backMat = holoMaterial(back.map, back.mask, { foil: 0.9, tint: '#ffffff', sparkle: 0, glare: 0.4 });
     c.front = new THREE.Mesh(cardGeo, c.mat);
     c.front.position.z = THICK / 2 + 0.002;
     c.back = new THREE.Mesh(cardGeo, c.backMat);
@@ -278,6 +282,7 @@ export function createPack({ onState, onReveal }) {
   let building = false;
   let weight = 0;
   let portrait = false;
+  let pf = 1;
   let tear = 0;
   let tearAuto = false;
   let dragging = false;
@@ -344,11 +349,13 @@ export function createPack({ onState, onReveal }) {
 
   // 세 장을 부채꼴로 나란히 놓습니다.
   function layoutSlots() {
-    const gap = portrait ? 1.36 : 2.2;
-    const sc = portrait ? 0.94 : 1.5;
+    // 세로 화면에서는 화면 너비에 맞춰 카드를 키웁니다(pf: 좁은 전화 1 ~ 넓은 세로 화면 1.7).
+    // 커진 만큼 조금 내려, 위 머리띠와 아래 글 사이 한가운데에 오게 합니다.
+    const gap = portrait ? 1.36 * pf : 2.68;
+    const sc = portrait ? 0.94 * pf : 1.86;
     cards.forEach((c) => {
       const k = c.i - 1;
-      c.slot.set(k * gap, (portrait ? 0.45 : 0.12) - Math.abs(k) * 0.1, 0.25 - Math.abs(k) * 0.12);
+      c.slot.set(k * gap, (portrait ? 0.45 - (pf - 1) : 0.12) - Math.abs(k) * 0.1, 0.25 - Math.abs(k) * 0.12);
       c.slotRz = -k * 0.06;
       c.slotSc = sc;
     });
@@ -445,12 +452,19 @@ export function createPack({ onState, onReveal }) {
   return {
     id: 'pack',
     group,
-    camera: { pos: [0, 0.35, 9.5], target: [0, 0.1, 0], offX: -0.2, offY: 0.15, fitW: 6.8, fitWP: 4.7 },
+    // 가로 화면: 글이 아래 가운데에 오므로 장면을 위로 올리고(offY), 세 장이 화면 폭을 넉넉히 채우게 가깝게 둡니다.
+    camera: { pos: [0, 0.35, 9.5], target: [0, 0.1, 0], center: true, offY: 0.14, offYP: 0.15, fitW: 8.1, fitWP: 4.7, fitH: 4.6, fitHP: 7.6 },
     action,
     get state() {
       return state;
     },
-    update({ w, t, dt, camera, pointer, portrait: pt, shift, viewH, reduced }) {
+    update({ w, t, dt, camera, pointer, portrait: pt, shift, viewH, reduced, width = 1, height = 1 }) {
+      // 세로 화면에서 실제로 보이는 너비(전화는 약 4.7, 넓을수록 큼)에 맞춘 카드 배율
+      const nf = pt ? clamp((Math.max(4.7, (10 * width) / height) * 0.84) / 3.94, 1, 1.7) : 1;
+      if (Math.abs(nf - pf) > 0.01) {
+        pf = nf;
+        layoutSlots();
+      }
       reducedMotion = reduced;
       weight = w.pack;
       // 팩은 자기 글 화면과 똑같이 위아래로 움직여, 앞 구간의 글과 겹치지 않습니다.
@@ -488,7 +502,8 @@ export function createPack({ onState, onReveal }) {
         pack.position.x += Math.sin(t * 73) * 0.025 * sh;
       }
       // 닫힌 팩은 이 구간의 주인공이라 크게 두고, 열리기 시작하면 카드 크기로 부드럽게 돌아옵니다.
-      packSize += ((sealed ? 1.5 : 1) - packSize) * damp(4, dt);
+      // 가로 화면에서는 카메라가 가까워졌으므로 조금 작게 둡니다(아래 글과 겹치지 않게).
+      packSize += ((sealed ? (portrait ? 1.5 : 1.02) : 1) - packSize) * damp(4, dt);
       pack.scale.setScalar((sealed ? 0.94 + 0.06 * ap : 1) * packSize);
 
       // 절취선의 작은 빛: 저마다 다른 때에 잠깐 생겼다 사라집니다.
@@ -499,7 +514,7 @@ export function createPack({ onState, onReveal }) {
         k.s.scale.setScalar(0.12 + v * 0.14);
       });
       backGlow.position.set(pack.position.x, pack.position.y, -0.6);
-      const want = state === 'sealed' ? (0.15 + (packHover ? 0.05 : 0)) * ap : state === 'done' ? 0.2 : 0;
+      const want = state === 'sealed' ? (0.05 + (packHover ? 0.03 : 0)) * ap : state === 'done' ? 0.2 : 0;
       backGlow.material.opacity += (want * w.pack - backGlow.material.opacity) * damp(4, dt);
       // 몇 초마다 광택이 팩 위를 한 번 훑고 지나갑니다.
       if (t > glintAt + 1.2) glintAt = t + 3.5 + r() * 2.5;
@@ -512,7 +527,9 @@ export function createPack({ onState, onReveal }) {
       }
       // 팩 그림 속 별의 빛: 숨 쉬듯 은은하다가, 뜯기 시작하면 강해집니다.
       const breathe = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(t * 1.7);
-      leak.material.opacity = sealed ? (0.08 + 0.07 * breathe + Math.min(1, tear) * 0.22) * w.pack * ap : 0;
+      // 가만히 있을 때는 끄고(뿌옇게 보임), 뜯기 시작하면 틈에서 빛이 샙니다.
+      leak.material.opacity = sealed ? Math.min(1, tear) * 0.3 * w.pack * ap : 0;
+      void breathe;
       leak.scale.setScalar(0.6 + 0.12 * breathe + Math.min(1, tear) * 0.35);
 
       // 뜯기
@@ -612,13 +629,13 @@ export function createPack({ onState, onReveal }) {
           // 고르지 않은 카드: 뒷면 그대로 고른 카드 양옆 조금 아래로 내려앉아 함께 머뭅니다.
           const go = pickT > c.fall.delay;
           const sd = c.fall.side;
-          spring(c.px, go ? sd * (portrait ? 1.42 : 2.2) : c.slot.x, 30, 9, dt);
-          spring(c.py, go ? (portrait ? -0.75 : -0.55) : c.slot.y, 30, 9, dt);
+          spring(c.px, go ? sd * (portrait ? 1.42 * pf : 2.2) : c.slot.x, 30, 9, dt);
+          spring(c.py, go ? (portrait ? -0.75 * pf : -0.55) : c.slot.y, 30, 9, dt);
           spring(c.pz, go ? -0.7 : c.slot.z, 30, 9, dt);
           spring(c.ry, Math.PI + (go ? sd * 0.18 : 0), 40, 9, dt);
           spring(c.rx, 0, 40, 9, dt);
           spring(c.rz, go ? -sd * 0.14 : c.slotRz, 30, 9, dt);
-          spring(c.sc, go ? (portrait ? 0.82 : 1.2) : c.slotSc, 40, 10, dt);
+          spring(c.sc, go ? (portrait ? 0.82 * pf : 1.2) : c.slotSc, 40, 10, dt);
           c.tiltX += (0 - c.tiltX) * damp(8, dt);
           c.tiltY += (0 - c.tiltY) * damp(8, dt);
         } else {
@@ -640,9 +657,9 @@ export function createPack({ onState, onReveal }) {
           const stacked = state === 'open' && openT < 0.8;
           const kk = c.i - 1;
           const tx = isChosen ? 0 : stacked ? kk * 0.07 : c.slot.x;
-          const ty = isChosen ? (portrait ? 0.3 : 0.08) : stacked ? c.slot.y + (portrait ? 0.7 : 1.0) : c.slot.y + hop + lift * 0.14;
+          const ty = isChosen ? (portrait ? 0.3 - (pf - 1) * 0.9 : 0.2) : stacked ? c.slot.y + (portrait ? 0.7 : 1.0) : c.slot.y + hop + lift * 0.14;
           const tz = isChosen ? 0.7 : stacked ? 0.3 + kk * 0.03 : c.slot.z + lift * 0.4;
-          const tsc = isChosen ? (portrait ? 1.7 : BIG) : stacked ? c.slotSc * 0.88 : c.slotSc * (1 + lift * 0.05);
+          const tsc = isChosen ? (portrait ? 1.7 * pf : BIG) : stacked ? c.slotSc * 0.88 : c.slotSc * (1 + lift * 0.05);
           spring(c.px, tx, isChosen ? 40 : 55, 10, dt);
           spring(c.py, ty, isChosen ? 40 : 55, 10, dt);
           spring(c.pz, tz, 50, 10, dt);
@@ -658,7 +675,7 @@ export function createPack({ onState, onReveal }) {
           }
           spring(c.ry, (c.flipped ? 0 : Math.PI) + c.tiltY, c.flipped ? 60 : 70, 8, dt);
           spring(c.rx, 0, 60, 10, dt);
-          spring(c.rz, isChosen ? (state === 'done' && !reducedMotion ? Math.sin(t * 0.7) * 0.025 : 0) : stacked ? -kk * 0.025 : c.slotRz - hop * 0.15, 60, 9, dt);
+          spring(c.rz, isChosen ? 0 : stacked ? -kk * 0.025 : c.slotRz - hop * 0.15, 60, 9, dt);
           spring(c.sc, tsc, 70, 11, dt);
           if ((stacked || Math.abs(c.py.x - c.slot.y) > 0.15 || Math.abs(c.px.x - c.slot.x) > 0.1) && !isChosen) allLanded = false;
         }
@@ -666,7 +683,8 @@ export function createPack({ onState, onReveal }) {
         c.g.rotation.set(c.tiltX + c.rx.x, c.ry.x, c.rz.x);
         c.g.scale.setScalar(Math.max(0.01, c.sc.x));
         for (const m of [c.mat, c.backMat]) {
-          m.uniforms.uTime.value = t;
+          // 시간에 따라 무지갯빛이 저절로 흐르지 않게 둡니다(가만히 있어도 빛이 일렁여 보임). 기울일 때만 변합니다.
+          m.uniforms.uTime.value = 0;
           m.uniforms.uOpacity.value = w.pack;
         }
         c.edgeMat.opacity = c.capMat.opacity = w.pack;

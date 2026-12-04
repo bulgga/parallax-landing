@@ -11,7 +11,7 @@ const FONT = '"Pretendard Variable", Pretendard, system-ui, sans-serif';
 export function holoMaterial(
   map,
   mask,
-  { foil = 1, tint = '#ffc86b', side = THREE.FrontSide, sparkle = 1, layer = null, depths = [0.34, 0.17], alphas = [0.35, 0.6] } = {}
+  { foil = 1, tint = '#ffc86b', side = THREE.FrontSide, sparkle = 1, layer = null, depths = [0.34, 0.17], alphas = [0.35, 0.6], glare = 1 } = {}
 ) {
   return new THREE.ShaderMaterial({
     transparent: true,
@@ -26,6 +26,7 @@ export function holoMaterial(
       uOpacity: { value: 1 },
       uGlow: { value: 0 },
       uSpark: { value: sparkle },
+      uGlare: { value: glare },
       layer: { value: layer },
       uLayer: { value: layer ? 1 : 0 },
       uDepth: { value: new THREE.Vector2(...depths) },
@@ -56,6 +57,7 @@ export function holoMaterial(
       uniform float uOpacity;
       uniform float uGlow;
       uniform float uSpark;
+      uniform float uGlare;
       uniform sampler2D layer;
       uniform float uLayer;
       uniform vec2 uDepth;
@@ -98,7 +100,7 @@ export function holoMaterial(
         }
         float f = m * uFoil;
         col = mix(col, col * 0.7 + rainbow * col * 1.6 + rainbow * 0.05, f * 0.45);
-        col += glare * (0.03 + 0.07 * f) + sp * f * 0.7 * uSpark;
+        col += glare * (0.03 + 0.07 * f) * uGlare + sp * (f * 0.7 + 0.35) * uSpark;
         col += uTint * uGlow * 0.35;
         gl_FragColor = vec4(col, uOpacity);
       }

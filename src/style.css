@@ -240,7 +240,7 @@ h1 { font-size: clamp(38px, 5vw, 72px); font-weight: 800; letter-spacing: -0.045
 h2 { font-size: clamp(28px, 3.4vw, 44px); font-weight: 800; }
 h2.big { font-size: clamp(36px, 5.6vw, 72px); }
 h3 { font-size: 22px; }
-.panel p { margin: 14px 0 0; color: #c4c9d6; }
+.panel p { margin: 14px 0 0; color: #c4c9d6; text-wrap: pretty; }
 .lead { font-size: clamp(16px, 1.5vw, 19px); }
 .panel-center .lead { max-width: 560px; margin-left: auto; margin-right: auto; }
 .hint { font-size: 13px; color: var(--muted) !important; display: flex; align-items: center; gap: 8px; }
@@ -422,6 +422,17 @@ body.intro { overflow: hidden; }
 /* 나머지 서비스: 맞춰지는 조각 */
 #pieces .panel-center { width: min(760px, 100%); padding-bottom: 7vh; }
 #pieces .eyebrow { color: var(--muted); }
+/* 06·07 머리말도 첫 화면·전시관처럼 빛점을 앞에 둡니다. */
+#pieces .eyebrow i, #pack .eyebrow i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 10px 0 0;
+  border-radius: 50%;
+  vertical-align: 0.1em;
+  background: #fff2da;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.14), 0 0 12px rgba(255, 255, 255, 0.6);
+}
 #pieces h2 { font-size: clamp(30px, 3.6vw, 48px); }
 #pieces .lead { max-width: 560px; margin-left: auto; margin-right: auto; }
 .piece-tip {
@@ -455,8 +466,10 @@ body.intro { overflow: hidden; }
   .piece-tip { width: 210px; }
 }
 
-/* 대표 서비스: 한 창의 변신 */
-#flow .step:not(.on), #flow .step:not(.on) * { pointer-events: none !important; }
+/* 대표 서비스: 화면을 고정해 두고 내용만 바꾸지 않고, 서비스마다 한 화면씩 이어 붙여
+   스크롤하면 창과 글이 함께 올라가고 다음 서비스가 아래에서 올라옵니다. */
+#flow { height: auto; }
+#flow .show-stage { position: relative; }
 .themes button {
   width: 30px;
   height: 30px;
@@ -476,7 +489,14 @@ body.intro { overflow: hidden; }
 }
 
 /* 가입 선물 */
-.pack-panel { display: grid; width: min(480px, 40vw); }
+/* 다른 장면처럼 글은 아래 가운데, 카드는 그 위에 크게 */
+.pack-panel { display: grid; justify-items: center; width: min(820px, 100%); margin: 0 auto; text-align: center; align-self: flex-end; padding-bottom: 6vh; }
+#pack .pack-row, #pack .hint { justify-content: center; }
+#pack .offer p { max-width: 30em; margin-left: auto; margin-right: auto; }
+@media (min-aspect-ratio: 17/20) {
+  #pack h2 br { display: none; }
+  #pack h2 { font-size: clamp(26px, 2.9vw, 40px); }
+}
 .pack-panel .eyebrow { grid-area: 1 / 1; }
 .pack-intro, .offer { grid-area: 2 / 1; transition: opacity 0.6s, transform 0.6s; }
 .offer { opacity: 0; transform: translateY(16px); pointer-events: none !important; }
@@ -485,13 +505,13 @@ body.intro { overflow: hidden; }
 #pack.revealed .pack-intro * { pointer-events: none !important; }
 #pack.revealed .offer { opacity: 1; transform: none; transition-delay: 0.35s; }
 #pack.revealed .offer a { pointer-events: auto !important; }
-.offer h2 .gold { background: linear-gradient(180deg, #ffffff 20%, #c4c4ca 52%, #8a8a92 58%, #e4e4e8 90%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+#pack .eyebrow { color: var(--muted); }
 /* 고른 카드 위에 겹친 가입 링크: 눈에는 안 보이고 키보드로 고를 때만 테두리가 보입니다. */
 .card-link { position: fixed; left: 0; top: 0; z-index: 5; pointer-events: none; color: transparent; font-size: 0; border-radius: 18px; outline: none; }
 .card-link:focus-visible { box-shadow: 0 0 0 3px var(--gold), 0 0 0 7px rgba(255, 255, 255, 0.25); }
 #pack .hint { margin-top: 14px; }
 @media (max-aspect-ratio: 17/20) {
-  .pack-panel { width: 100%; }
+  .pack-panel { width: 100%; padding-bottom: 0; }
 }
 
 /* 마지막: 스토어에서 설치하는 앱 */

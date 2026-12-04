@@ -46,8 +46,13 @@ const RING_PART = 0.38;
 
 // 첫 장면과 마지막 장면은 원본 앱 아이콘을 그대로 씁니다(재해석한 3D 아이콘은 ?logo=3d로만 봅니다).
 const FLAT = new URLSearchParams(location.search).get('logo') !== '3d';
-// 원본 아이콘 모드도 같은 인트로를 씁니다: 어둠 속에서 빛이 선을 그리고, 그 자리에서 아이콘 판이 굳습니다.
-const FLAT_END = INTRO_END;
+// 원본 아이콘 모드의 인트로: 어둠 속에서 빛이 선을 그리는 동안 판이 같은 박자로 함께 떠오르고,
+// 두 선이 꼭짓점에서 만나는 순간 로고가 완성되며 곧바로 빛납니다(멈췄다 다음 단계로 넘어가는 마디 없이 한 흐름).
+const F_T0 = 0.3; // 선이 그려지기 시작하는 때
+const F_DUR = 1.7; // 선이 꼭짓점에 닿기까지
+const F_ARR = F_T0 + F_DUR; // 완성 = 빛나는 순간
+const FLAT_END = F_ARR + 1.0;
+const PATH_N = 240; // 획을 미리 잘게 나눈 점 수(그리는 동안 점 자리가 움직이지 않아 선이 떨리지 않음)
 // 원본 아이콘을 장면에 놓는 크기: 꼭짓점과 두 고리가 3D 마크와 같은 자리에 오도록 맞춘 값
 const ICON = 5.3;
 const ICON_CY = A.y - (0.5 - 0.274) * ICON;
@@ -170,18 +175,25 @@ const easeIO = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2
 const easeOut = (k) => 1 - Math.pow(1 - k, 3);
 
 // 미리 버퍼를 잡아 두고 내용만 바꾸는 굵은 빛 선
-function ribbon(max, width) {
+function ribbon(max, width, worldUnits = false) {
   const geo = new LineGeometry();
   geo.setPositions(new Float32Array(max * 3));
   geo.setColors(new Float32Array(max * 3));
   const mat = new LineMaterial({
     linewidth: width,
+    worldUnits,
     vertexColors: true,
     transparent: true,
     depthWrite: false,
     depthTest: false,
     blending: THREE.AdditiveBlending,
   });
+  if (worldUnits) {
+    // 짧은 조각이 겹치는 자리마다 빛이 더해지면 밝기가 몇 배로 치솟아 뿌옇게 번집니다.
+    // 겹치는 곳은 더하지 않고 가장 밝은 값만 남깁니다(바탕이 검으므로 가산과 같은 모습, 번짐만 사라짐).
+    mat.blending = THREE.CustomBlending;
+    mat.blendEquation = THREE.MaxEquation;
+  }
   const line = new Line2(geo, mat);
   line.frustumCulled = false;
   line.renderOrder = 10;
@@ -189,8 +201,8 @@ function ribbon(max, width) {
   const col = geo.attributes.instanceColorStart.data;
   return {
     line,
-    set(pts, lum, color) {
-      const n = Math.min(pts.length, max);
+    set(pts, lum, color, count = pts.length) {
+      const n = Math.min(count, max);
       for (let i = 0; i < n - 1; i++) {
         const a = pts[i];
         const b = pts[i + 1];
@@ -441,24 +453,22 @@ export function createLogo({ scene, reduced }) {
   group.add(backlight);
   scene.add(group);
 
-  // 원본 아이콘 판
-  // 그림은 원본 아이콘 그대로 두고, 막대·고리·구슬만 금속으로 반응하게 합니다(기울이면 빛이 막대를 타고 흐름).
-  // 원본의 밝기는 스스로 내는 빛으로 지키고, 그 위에 주변 조명의 반사가 얹힙니다.
+  // 아이콘 판: 원본 아이콘의 모양 그대로, 마크는 흰 빛(네온처럼 또렷한 선과 좁은 빛 테)
+  // 마크의 밝기는 스스로 내는 빛(glow 지도)이 맡고, 검은 판에만 주변 조명의 반사가 얹힙니다.
   const maps = FLAT ? iconMaps() : null;
-  const ICON_EM = 0.42;
-  const ICON_ENV = 1.9;
+  // 마크 밝기는 블룸 기준(0.92)을 살짝 넘는 정도: 더 밝으면 판 전체가 뿌옇게 번집니다.
+  const ICON_EM = 0.78;
+  const ICON_ENV = 1.2;
   const iconMat = FLAT
     ? new THREE.MeshPhysicalMaterial({
         map: maps.map,
-        emissiveMap: maps.map,
+        emissiveMap: maps.glow,
         emissive: '#ffffff',
         emissiveIntensity: ICON_EM,
         metalnessMap: maps.orm,
         roughnessMap: maps.orm,
         metalness: 1,
         roughness: 1,
-        bumpMap: maps.bump,
-        bumpScale: 4,
         envMapIntensity: ICON_ENV,
         transparent: true,
         opacity: 0,
@@ -480,16 +490,15 @@ export function createLogo({ scene, reduced }) {
         '#include <map_fragment>',
         `#include <map_fragment>
         {
+          // 판은 빛 선이 그려지는 만큼 고르게 떠오르고, 마크 자리는 완성되는 순간에만 채워집니다
+          // (그 전에는 빛 선이 마크 자리를 대신 그립니다).
           float lum = dot(sampledDiffuseColor.rgb, vec3(0.3, 0.55, 0.15));
-          float markA = smoothstep(0.18, 0.4, lum) * uMark;
-          float d = distance(vMapUv, uApex);
-          float R = uPlate * 1.25;
-          float plateA = 1.0 - smoothstep(R - 0.3, R, d);
-          // 아직 다 드러나지 않은 판은 별빛에서 멀수록 어둡게(별이 판을 비추는 느낌)
-          float lit = mix(0.35 + 0.9 * exp(-d * 3.2), 1.0, uPlate * uPlate);
-          revealLit = mix(1.0, lit, 1.0 - markA);
-          diffuseColor.rgb *= revealLit;
-          diffuseColor.a *= max(markA, plateA);
+          float markM = smoothstep(0.18, 0.4, lum);
+          float markA = markM * uMark;
+          diffuseColor.rgb *= mix(mix(0.3, 1.0, uPlate), 1.0, markA);
+          diffuseColor.a *= mix(uPlate, uMark, markM);
+          // 스스로 내는 빛은 완성된 뒤에만
+          revealLit = uMark;
         }`
       );
   };
@@ -514,8 +523,9 @@ export function createLogo({ scene, reduced }) {
   // ---------- 빛 선 ----------
   const trailN = 44;
   const drawN = 110;
-  const trails = [0, 1].map(() => ribbon(trailN, 2.6));
-  const drawn = [0, 1].map(() => ribbon(drawN, VARIANT === 3 ? 2.6 : 2.4));
+  // 빛으로 그리는 획은 장면 단위 굵기(고리 선 굵기)로: 화면 크기와 상관없이 로고의 선과 같은 굵기의 또렷한 선입니다.
+  const trails = [0, 1].map(() => ribbon(trailN, FLAT ? 0.07 : 2.6, FLAT));
+  const drawn = [0, 1].map(() => ribbon(drawN, FLAT ? 0.1 : VARIANT === 3 ? 2.6 : 2.4, FLAT));
   const heads = [0, 1].map(() => glowSprite('#ffffff', 0.3, 0));
   [...trails, ...drawn].forEach((r) => group.add(r.line));
   heads.forEach((h) => {
@@ -527,11 +537,13 @@ export function createLogo({ scene, reduced }) {
   const trailLum = new Float32Array(trailN);
   const drawPts = Array.from({ length: drawN }, () => new THREE.Vector3());
   const drawLum = new Float32Array(drawN);
-  const white = new THREE.Color(1.6, 1.5, 1.35);
+  // 빛은 블룸 기준을 살짝 넘는 정도로만: 너무 밝으면 선 둘레가 넓게 뿌옇게 번집니다.
+  const white = FLAT ? new THREE.Color(1.25, 1.24, 1.22) : new THREE.Color(1.6, 1.5, 1.35);
   // 빛으로 그리는 획도 금빛 대신 흰빛(공식 마크의 흰 조명)
-  const warm = new THREE.Color(1.45, 1.42, 1.36);
+  const warm = FLAT ? new THREE.Color(1.15, 1.15, 1.14) : new THREE.Color(1.45, 1.42, 1.36);
   const WARM0 = warm.clone();
-  const SILVER = new THREE.Color(0.78, 0.78, 0.8);
+  // 식은 빛도 흰빛 그대로(마크가 흰 빛 마크이므로 은빛으로 바래지 않음)
+  const SILVER = new THREE.Color(1.05, 1.05, 1.05);
   const smoothstep01 = (a, b, v) => {
     const x = clamp((v - a) / (b - a));
     return x * x * (3 - 2 * x);
@@ -553,6 +565,52 @@ export function createLogo({ scene, reduced }) {
       out.set(lerp(c.x + u.x * RING_R, A.x - u.x * APEX_LINE, f), y, zLine + liftAt(y));
     }
     return out;
+  }
+
+  // ---- 원본 아이콘 모드의 빛 선 ----
+  // 획 전체를 미리 고정된 점으로 나눠 두고, 그 점들을 앞에서부터 차례로 드러냅니다.
+  // (매 프레임 점을 새로 나누면 고리의 꺾인 마디가 계속 미끄러져 선이 지지직 떨려 보입니다.)
+  // 꼬리 잔상도 한 선의 밝기로만 표현합니다(화면 잔상 효과는 프레임마다 도장처럼 찍혀 끊겨 보임).
+  const pathPts = FLAT ? [0, 1].map((i) => Array.from({ length: PATH_N + 1 }, (_, k) => stroke(i, k / PATH_N, new THREE.Vector3()))) : null;
+  const flatLines = FLAT ? [0, 1].map(() => ribbon(PATH_N + 2, 0.1, true)) : [];
+  flatLines.forEach((r) => group.add(r.line));
+  const fPts = Array.from({ length: PATH_N + 2 }, () => new THREE.Vector3());
+  const fLum = new Float32Array(PATH_N + 2);
+  function drawFlat(it, fade, headK) {
+    const k = clamp((it - F_T0) / F_DUR);
+    // 천천히 태어나 점점 빨라지며 꼭짓점에 닿습니다(끝에서 느려지면 완성 직전에 멈춘 것처럼 보임).
+    const tauEnd = k * k * (1.6 - 0.6 * k);
+    // 빛이 점처럼 갑자기 켜지지 않도록 처음 잠깐 서서히 밝힙니다.
+    const born = easeIO(clamp((it - F_T0) / 0.35));
+    const lumAt = (tau) => fade * born * (1 + 0.55 * headK * Math.exp(-(tauEnd - tau) / 0.035));
+    for (let i = 0; i < 2; i++) {
+      if (tauEnd <= 1e-4 || fade * born <= 0.003) {
+        flatLines[i].hide();
+        heads[i].visible = false;
+        continue;
+      }
+      const last = Math.min(PATH_N, Math.floor(tauEnd * PATH_N));
+      let n = 0;
+      for (let j = 0; j <= last; j++) {
+        fPts[n].copy(pathPts[i][j]);
+        fLum[n++] = lumAt(j / PATH_N);
+      }
+      if (tauEnd * PATH_N - last > 1e-3) {
+        stroke(i, tauEnd, fPts[n]);
+        fLum[n++] = lumAt(tauEnd);
+      }
+      if (n < 2) {
+        fPts[1].copy(fPts[0]);
+        fLum[1] = fLum[0];
+        n = 2;
+      }
+      flatLines[i].set(fPts, fLum, white, n);
+      // 획 끝의 작은 빛점
+      heads[i].visible = headK > 0.01;
+      heads[i].position.copy(fPts[n - 1]);
+      heads[i].material.opacity = 0.5 * born * headK;
+      heads[i].scale.setScalar(0.14);
+    }
   }
 
   // ---- 빛 선: 어둠 속에서 두 고리를 돌아 꼭짓점으로 올라가는 획 ----
@@ -588,8 +646,9 @@ export function createLogo({ scene, reduced }) {
         heads[i].position.copy(trailPts[0]);
         // 어둠 속에서 빛점이 갑자기 켜지지 않도록 처음 잠깐 서서히 밝힙니다.
         const birth = easeIO(clamp((it - SWEEP.t0) / 0.22));
-        heads[i].material.opacity = (1 - tail) * 0.7 * birth;
-        heads[i].scale.setScalar(0.22 + 0.1 * Math.sin(drawK * Math.PI));
+        // 획 끝의 빛점은 작고 또렷하게(크면 잔상과 겹쳐 뿌연 빛 덩어리가 됨)
+        heads[i].material.opacity = (1 - tail) * (FLAT ? 0.55 : 0.7) * birth;
+        heads[i].scale.setScalar(FLAT ? 0.13 + 0.04 * Math.sin(drawK * Math.PI) : 0.22 + 0.1 * Math.sin(drawK * Math.PI));
       } else {
         trails[i].hide();
         heads[i].visible = false;
@@ -634,17 +693,18 @@ export function createLogo({ scene, reduced }) {
     bead.halo.visible = bead.core.visible = false;
     bead.halo.position.z = bead.core.position.z = 0.05;
     tubes.forEach((tb) => (tb.tube.visible = false));
+    [...trails, ...drawn].forEach((r) => r.hide());
     backlight.position.y = ICON_CY;
   }
-  function flatUpdate({ dt, pointer, shift, viewH }) {
+  function flatUpdate({ dt, pointer, shift, viewH, camera, restViewH }) {
     if (introT < FLAT_END) {
-      introT += dt * (skipping ? 1.6 : 1);
+      introT += dt * (skipping ? 2.2 : 1);
       intro.active = introT < FLAT_END;
     }
     const it = introT;
-    intro.afterimage = it < SOLID0 ? 0.9 : lerp(0.9, 0, clamp((it - SOLID0) / 0.4));
-    intro.reveal = ramp(it, 2.7, 3.9);
-    intro.ui = it > 3.35;
+    intro.afterimage = 0;
+    intro.reveal = ramp(it, F_ARR - 0.5, FLAT_END);
+    intro.ui = it > F_ARR + 0.55;
     intro.push = (1 - easeIO(clamp(it / FLAT_END))) * 1.8;
     intro.glint = 0;
     const atEnd = !intro.active && Math.abs(shift.hero) > Math.abs(shift.cta);
@@ -652,25 +712,34 @@ export function createLogo({ scene, reduced }) {
     group.visible = intro.active || Math.abs(sh) < 1.05;
     group.position.y = -sh * viewH;
     if (!group.visible) return;
-    group.scale.setScalar(1);
+    // 스크롤하면 카메라가 다음 장면(영상 창)에 맞춰 앞으로 다가가므로, 그대로 두면 빠져나가는 로고 판이 점점 커져
+    // 늘어나는 것처럼 보입니다. 제자리에 있을 때의 화면 높이에 대한 비율만큼 크기를 맞춰
+    // 글과 함께 같은 크기 그대로 밀려 올라가게 합니다(인트로 중 카메라가 물러나는 연출은 그대로 둠).
+    const rest = restViewH && restViewH[atEnd ? 'cta' : 'hero'];
+    group.scale.setScalar(rest && !intro.active ? viewH / rest : 1);
 
-    // 빛 선이 다 그려지면, 그 빛이 같은 자리에서 식어 은빛 막대와 고리가 됩니다.
-    const arrive = SWEEP.t0 + SWEEP.dur;
-    const markK = easeIO(clamp((it - arrive - 0.05) / 0.8));
-    // 검은 판은 꼭짓점 별빛이 닿는 만큼 퍼지며 드러나고, 두께와 금속 테는 가장 마지막에 빛을 받습니다.
-    const plateK = easeIO(clamp((it - arrive - 0.25) / 1.45));
-    const rimK = easeIO(clamp((it - arrive - 1.0) / 0.9));
+    // 판과 금속 테는 빛 선이 그려지는 동안 같은 박자로 어둠에서 떠오르다가, 선이 꼭짓점에 닿는 순간 다 갖춰집니다.
+    const drawK = clamp((it - F_T0) / F_DUR);
+    const plateK = smoothstep01(0.08, 1, drawK);
+    const rimK = smoothstep01(0.3, 1, drawK);
+    // 완성되는 순간: 마크가 곧바로 빛나고, 빛이 한 번 짧게 솟았다가 제 밝기로 가라앉습니다.
+    const e = it - F_ARR;
+    const markK = easeOut(clamp((e + 0.04) / 0.2));
+    const flash = e > 0 ? Math.exp(-e * 4) : 0;
     sway += ((reduced ? 0 : pointer.x * 0.22) - sway) * damp(3, dt);
     swayX += ((reduced ? 0 : -pointer.y * 0.14) - swayX) * damp(3, dt);
-    group.rotation.set(swayX, sway, 0);
+    // 로고가 화면 위(또는 아래)로 빠질 때 판의 두께 아랫면이 비스듬히 드러나 판이 길게 늘어나 보이지 않도록,
+    // 그 높이만큼 판을 카메라 쪽으로 돌려 늘 정면에 가깝게 보이게 합니다.
+    const face = camera ? Math.atan2(group.position.y + ICON_CY * group.scale.y - camera.position.y, Math.max(1, camera.position.z)) : 0;
+    group.rotation.set(swayX + face, sway, 0);
 
     // 끝맺음: 고른 카드의 빛이 닿기 전에는 아이콘이 어둡게 가라앉아 있다가, 닿을수록 밝아집니다.
     const lit = atEnd ? endLit[0] * 0.5 + endLit[1] * 0.25 + endLit[2] * 0.25 : 1;
     reveal.uMark.value = markK;
     reveal.uPlate.value = plateK;
-    iconMat.opacity = markK > 0.001 ? 1 : 0;
+    iconMat.opacity = plateK > 0.001 || markK > 0.001 ? 1 : 0;
     iconMat.color.setScalar(0.38 + 0.62 * lit);
-    iconMat.emissiveIntensity = ICON_EM * (0.38 + 0.62 * lit);
+    iconMat.emissiveIntensity = ICON_EM * (1 + 0.4 * flash) * (0.38 + 0.62 * lit);
     // 금속 반사는 판이 다 드러난 뒤에 올라옵니다(그 전에는 어둠 속에 빛 선만 보이도록).
     iconMat.envMapIntensity = ICON_ENV * rimK * (0.38 + 0.62 * lit);
     slabFace.opacity = rimK;
@@ -678,12 +747,11 @@ export function createLogo({ scene, reduced }) {
     slabFace.depthWrite = slabRim.depthWrite = rimK > 0.98;
     slab.visible = rimK > 0.001;
     slabRim.envMapIntensity = 1.1 * rimK * (0.55 + 0.45 * lit);
-    backlight.material.opacity = 0.2 * rimK;
+    backlight.material.opacity = 0.12 * rimK;
 
 
-    // 식는 빛: 흰빛에서 은빛으로 바래며 아이콘의 막대·고리에 자리를 넘깁니다.
-    warm.copy(WARM0).lerp(SILVER, markK);
-    drawLines(it, smoothstep01(0.35, 1, markK), 0, true);
+    // 빛 선은 마크가 다 켜진 뒤에 같은 자리에서 물러납니다(둘이 겹치는 동안은 밝은 쪽만 보여 어두워지는 틈이 없음).
+    drawFlat(it, 1 - smoothstep01(0.12, 0.5, e), 1 - smoothstep01(-0.1, 0.12, e));
   }
 
   return {
@@ -711,6 +779,11 @@ export function createLogo({ scene, reduced }) {
       intro.active = false;
     },
     skip() {
+      // 원본 아이콘 모드는 건너뛰지 않고 빨리 감기만 합니다(중간을 잘라 내면 선이 한 번에 튀어 보임).
+      if (FLAT) {
+        if (introT < F_ARR) skipping = true;
+        return;
+      }
       if (introT > 0.8 && introT < SOLID0 - 0.1) {
         introT = SOLID0 - 0.1;
         skipping = true;

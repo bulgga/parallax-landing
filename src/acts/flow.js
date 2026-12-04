@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { glowSprite, clamp, damp } from '../util.js';
+import { glowSprite } from '../util.js';
 
 // 대표 서비스 네 개를 '가운데 큰 창 하나'로 보여 줍니다.
 // 창 안에서는 각 서비스의 공식 시연 영상이 돕니다. 오래 지켜보지 않아도 되도록
@@ -58,49 +58,130 @@ function panel(w, h, draw, order = 1) {
   };
 }
 
+// 주소 막대: 왼쪽에 창 단추 세 개(빨강·노랑·초록), 가운데에 주소 칸.
 function drawTopbar(g, W, H, s) {
-  const r = H / 2;
-  for (let i = 0; i < 3; i++) {
+  const cy = H / 2;
+  const d = H * 0.2; // 단추 반지름
+  const gap = d * 3.3;
+  const x0 = H * 0.42;
+  ['#ff5f57', '#febc2e', '#28c840'].forEach((c, i) => {
     g.beginPath();
-    g.arc(r + i * r * 1.1, r, r * 0.22, 0, Math.PI * 2);
-    g.fillStyle = 'rgba(255,255,255,0.16)';
+    g.arc(x0 + i * gap, cy, d, 0, Math.PI * 2);
+    g.fillStyle = c;
+    g.globalAlpha = 0.9;
     g.fill();
-  }
-  txt(g, s.addr, W / 2, H / 2, H * 0.34, 600, 'rgba(225,227,232,0.62)', 'center');
+    g.globalAlpha = 1;
+    g.lineWidth = Math.max(1, d * 0.12);
+    g.strokeStyle = 'rgba(0,0,0,0.25)';
+    g.stroke();
+  });
+  // 주소 칸
+  const pw = Math.min(W * 0.46, W - 2 * (x0 + gap * 3));
+  const ph = H * 0.62;
+  rr(g, W / 2 - pw / 2, cy - ph / 2, pw, ph, ph / 2);
+  g.fillStyle = 'rgba(255,255,255,0.07)';
+  g.fill();
+  g.lineWidth = Math.max(1, H * 0.015);
+  g.strokeStyle = 'rgba(255,255,255,0.06)';
+  g.stroke();
+  // 자물쇠 + 주소
+  g.font = `600 ${H * 0.3}px ${FONT}`;
+  const tw = g.measureText(s.addr).width;
+  const lk = H * 0.13;
+  const lx = W / 2 - tw / 2 - lk * 1.6;
+  g.fillStyle = 'rgba(225,227,232,0.55)';
+  rr(g, lx - lk, cy - lk * 0.2, lk * 2, lk * 1.5, lk * 0.25);
+  g.fill();
+  g.beginPath();
+  g.arc(lx, cy - lk * 0.2, lk * 0.62, Math.PI, 0);
+  g.lineWidth = lk * 0.32;
+  g.strokeStyle = 'rgba(225,227,232,0.55)';
+  g.stroke();
+  txt(g, s.addr, W / 2 + lk * 0.9, cy, H * 0.3, 600, 'rgba(232,234,239,0.78)', 'center');
 }
 
-const DIM = 0.84; // 영상 밝기(빛 번짐 기준 0.9 아래)
+// 시연 화면: 모서리를 둥글게 깎고 가장자리를 부드럽게 다듬는 재질.
+// 이 판은 후처리 뒤에 계단 현상 보정 없이 덧그려지므로, 가장자리를 판 안쪽에서 직접 흐리게 처리해야
+// 창이 기울었을 때 테두리가 톱니처럼 깨지지 않습니다.
+const PAD = 0.03; // 판을 이만큼 넓혀 두고 그 안에서 가장자리를 만듭니다.
+function screenMaterial(map, w, h, radius) {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    depthTest: false,
+    toneMapped: false,
+    uniforms: {
+      map: { value: map },
+      uHalf: { value: new THREE.Vector2(w / 2, h / 2) }, // 보이는 화면의 반 크기
+      uPad: { value: PAD },
+      uR: { value: new THREE.Vector4(0, 0, radius, radius) }, // 위왼쪽·위오른쪽·아래오른쪽·아래왼쪽
+      opacity: { value: 1 },
+    },
+    vertexShader: /* glsl */ `
+      uniform vec2 uHalf; uniform float uPad;
+      varying vec2 vP;
+      void main() {
+        vP = position.xy;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D map; uniform vec2 uHalf; uniform vec4 uR; uniform float opacity;
+      varying vec2 vP;
+      float box(vec2 p, vec2 b, float r) {
+        vec2 q = abs(p) - b + r;
+        return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+      }
+      void main() {
+        float r = vP.y > 0.0 ? (vP.x < 0.0 ? uR.x : uR.y) : (vP.x > 0.0 ? uR.z : uR.w);
+        float d = box(vP, uHalf, r);
+        float aa = max(fwidth(d), 1e-5);
+        float a = 1.0 - smoothstep(-aa, aa * 0.5, d);
+        if (a <= 0.0) discard;
+        vec2 uv = clamp(vP / (2.0 * uHalf) + 0.5, 0.0, 1.0);
+        vec4 c = texture2D(map, uv);
+        gl_FragColor = vec4(c.rgb, c.a * a * opacity);
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
+// 시연 영상 판만 따로 그리는 층: 후처리(색 보정·빛 번짐)를 거치면 흰 화면이 회색으로 가라앉으므로,
+// 후처리가 끝난 화면 위에 원래 색 그대로 한 번 더 그립니다(main.js).
+export const SCREEN_LAYER = 1;
 
 export function createFlow({ scene, reduced }) {
   const root = new THREE.Group();
   root.visible = false;
   scene.add(root);
-  const win = new THREE.Group(); // 창(기울이기용)
-  root.add(win);
   // 화면은 시연 영상과 같은 16:9, 창은 위 주소 막대만큼 더 높습니다.
   const WW = 5.6;
   const SW = WW - 0.2;
   const SH = SW * (9 / 16);
   const BAR = 0.44;
+  const SR = 0.07; // 화면 아래 모서리 둥글기(창 모서리와 맞춤)
   const WH = SH + BAR + 0.1;
+  const frameGeo = new RoundedBoxGeometry(WW, WH, 0.14, 4, 0.16);
+  const frameMat = new THREE.MeshPhysicalMaterial({ color: '#101012', metalness: 0.35, roughness: 0.36, clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 1 });
 
-  // 창틀
-  const frame = new THREE.Mesh(
-    new RoundedBoxGeometry(WW, WH, 0.14, 4, 0.16),
-    new THREE.MeshPhysicalMaterial({ color: '#101012', metalness: 0.35, roughness: 0.36, clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 1 })
-  );
-  win.add(frame);
-  const edge = glowSprite('#d9dbe2', 9, 0);
-  edge.position.z = -0.6;
-  edge.renderOrder = -40;
-  win.add(edge);
+  // 서비스마다 창 하나. 창은 제 글(서비스 한 화면)과 함께 스크롤되어, 화면이 내려가면 다음 창이 아래에서 올라옵니다.
+  const blocks = [...document.querySelectorAll('#flow .show-stage')];
+  const wins = SVC.map((svc, i) => {
+    const holder = new THREE.Group(); // 스크롤 위치
+    const win = new THREE.Group(); // 기울이기
+    holder.add(win);
+    root.add(holder);
+    win.add(new THREE.Mesh(frameGeo, frameMat));
+    const edge = glowSprite('#d9dbe2', 9, 0.08);
+    edge.position.z = -0.6;
+    edge.renderOrder = -40;
+    win.add(edge);
+    // 주소 막대는 창 윗변과 화면 사이 한가운데에 둡니다.
+    const top = panel(WW - 0.2, BAR - 0.08, drawTopbar, 2);
+    top.mesh.position.set(0, WH / 2 - BAR / 2 + 0.01, 0.08);
+    top.mesh.material.opacity = 1;
+    top.set({ addr: svc.addr });
+    win.add(top.mesh);
 
-  const top = panel(WW - 0.3, 0.28, drawTopbar, 2);
-  top.mesh.position.set(0, WH / 2 - 0.05 - BAR / 2, 0.08);
-  win.add(top.mesh);
-
-  // 화면: 서비스마다 영상 한 판. 지금 단계의 판만 보이고 재생됩니다.
-  const screens = SVC.map((svc) => {
     const v = document.createElement('video');
     v.muted = true;
     v.loop = false; // 구간 되풀이는 아래에서 직접 합니다.
@@ -114,13 +195,15 @@ export function createFlow({ scene, reduced }) {
     // 첫 프레임 전에는 포스터 그림을 씁니다.
     const posterTex = new THREE.TextureLoader().load(svc.video + '.jpg', (t) => fitContain(mesh, t.image.width, t.image.height));
     posterTex.colorSpace = THREE.SRGBColorSpace;
-    // 밝은 화면이 빛 번짐 기준(0.9)을 넘지 않도록 조금 낮춰 그립니다.
-    const mat = new THREE.MeshBasicMaterial({ map: posterTex, color: new THREE.Color(DIM, DIM, DIM), transparent: true, opacity: 0, depthWrite: false });
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(SW, SH), mat);
-    mesh.position.set(0, -WH / 2 + 0.1 + SH / 2, 0.075);
+    // 영상은 원래 밝기 그대로: 색 보정을 받지 않고, 후처리 뒤에 그리므로 깊이 검사도 쓰지 않습니다.
+    const mat = screenMaterial(posterTex, SW, SH, SR);
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(SW + 2 * PAD, SH + 2 * PAD), mat);
+    mesh.layers.set(SCREEN_LAYER);
+    mesh.userData.top = WH / 2 - BAR;
+    mesh.position.set(0, mesh.userData.top - SH / 2, 0.075);
     mesh.renderOrder = 1;
     win.add(mesh);
-    const s = { v, tex, posterTex, mat, mesh, loaded: false, live: false, fade: 0 };
+    const s = { holder, win, top, v, mat, mesh, block: blocks[i], loaded: false, sh: 9 };
     const [c0, c1] = svc.clip;
     s.rewind = () => {
       if (v.readyState >= 1) v.currentTime = c0;
@@ -135,55 +218,37 @@ export function createFlow({ scene, reduced }) {
     });
     v.addEventListener('loadeddata', () => {
       fitContain(mesh, v.videoWidth, v.videoHeight);
-      mat.map = tex;
-      mat.needsUpdate = true;
-      s.live = true;
+      mat.uniforms.map.value = tex;
     });
     return s;
   });
   // 영상을 자르지 않고 화면 안에 통째로 넣습니다(비율이 다르면 위아래나 양옆이 조금 빕니다).
+  // 판 크기는 그대로 두고 보이는 화면의 크기만 줄여, 가장자리 다듬기가 늘 화면 둘레에 맞게 합니다.
+  // 화면이 주소 막대에 붙어 있도록 윗변은 고정하고 아래쪽을 줄입니다.
   function fitContain(mesh, w, h) {
     const want = SW / SH;
     const have = w / h;
-    if (have > want) mesh.scale.set(1, want / have, 1);
-    else mesh.scale.set(have / want, 1, 1);
+    const vw = have > want ? SW : SH * have;
+    const vh = have > want ? SW / have : SH;
+    const half = mesh.material.uniforms.uHalf.value.set(vw / 2, vh / 2);
+    mesh.geometry.dispose();
+    mesh.geometry = new THREE.PlaneGeometry(vw + 2 * PAD, vh + 2 * PAD);
+    mesh.position.y = mesh.userData.top - half.y;
   }
-
-  // ---------- 상태 ----------
-  let step = -1;
-  let a = 0;
-  const fade = [0, 0, 0, 0];
-  let wanted = false; // 영상을 불러오기 시작했는지
 
   if (document.fonts) {
-    document.fonts.load(`600 20px "Pretendard Variable"`, 'parallax.kr').then(() => {
-      topKey = '';
-      top.redraw();
-    });
-  }
-  let topKey = '';
-  function drawTop() {
-    const i = Math.max(0, step);
-    const key = `${i}`;
-    if (key === topKey) return;
-    topKey = key;
-    top.set({ addr: SVC[i].addr });
+    document.fonts.load(`600 20px "Pretendard Variable"`, 'parallax.kr').then(() => wins.forEach((w) => w.top.redraw()));
   }
 
+  let wanted = false; // 영상을 불러오기 시작했는지
   function loadVideos() {
     if (wanted) return;
     wanted = true;
-    screens.forEach((s, i) => {
-      const src = SVC[i].video + '.mp4';
-      s.v.src = src;
+    wins.forEach((s, i) => {
+      s.v.src = SVC[i].video + '.mp4';
       s.v.preload = 'auto';
       s.loaded = true;
     });
-  }
-
-  function setOpacity(mesh, o) {
-    mesh.material.opacity = o;
-    mesh.visible = o > 0.003;
   }
 
   return {
@@ -191,49 +256,37 @@ export function createFlow({ scene, reduced }) {
     group: root,
     // 창을 화면 위쪽 가운데에 크게 두고, 글은 그 아래에 둡니다.
     camera: { pos: [0, 0, 7.2], target: [0, 0, 0], center: true, offY: 0.12, offYP: 0.08, fitW: WW / 0.72, fitWP: WW * 1.16, fitH: WH * 1.62 },
-    get state() {
-      return { step };
-    },
     tint(target, W, baseHex = '#a8a8ae') {
       target.set(baseHex);
       void W; // 배경은 중성 검정을 유지합니다.
     },
-    update({ p, t, dt, pointer, shift, viewH }) {
-      const sh = shift.flow;
-      // 가까워지면 영상을 미리 불러 둡니다.
-      if (Math.abs(sh) < 1.6) loadVideos();
-      root.visible = Math.abs(sh) < 1.05;
-      if (!root.visible) {
-        if (step !== -1) screens.forEach((s) => s.v.pause());
-        step = -1;
-        return;
-      }
-      root.position.y = -sh * viewH;
-      const ns = Math.min(SVC.length - 1, Math.floor(clamp(p.flow) * SVC.length * 0.999));
-      if (ns !== step) {
-        step = ns;
-        a = 0;
-        topKey = '';
-        screens[step].rewind();
-      }
-      a += dt;
-      drawTop();
-      setOpacity(top.mesh, 1);
-
-      // 창: 정면을 보되 포인터를 따라 아주 조금만 기웁니다(영상이 잘 읽히게).
-      win.rotation.set(-pointer.y * 0.04, pointer.x * 0.06 + sh * 0.3, 0);
-      win.position.y = reduced ? 0 : Math.sin(t * 0.6) * 0.03;
-            edge.material.opacity = 0.08 + Math.exp(-a * 3) * 0.12;
-
-      // 영상 판: 지금 단계만 보이고, 화면이 거의 제자리일 때만 재생합니다.
-      const onScreen = Math.abs(sh) < 0.5;
-      screens.forEach((s, i) => {
-        fade[i] += ((i === step ? 1 : 0) - fade[i]) * damp(6, dt);
-        setOpacity(s.mesh, fade[i]);
-        const play = i === step && onScreen && !reduced;
+    update({ t, pointer, viewH, height, restViewH }) {
+      const vh = height || innerHeight;
+      // 카메라가 앞뒤 장면에 맞춰 움직이는 동안에도 창이 글과 같은 크기로 드나들게 합니다.
+      const scale = restViewH && restViewH.flow ? viewH / restViewH.flow : 1;
+      let any = false;
+      for (const s of wins) {
+        // 이 서비스 화면의 윗변이 화면 맨 위에서 얼마나 떨어져 있는지(화면 높이 단위)
+        s.sh = s.block ? s.block.getBoundingClientRect().top / vh : 9;
+        if (Math.abs(s.sh) < 1.6) loadVideos();
+        const vis = Math.abs(s.sh) < 1.05;
+        s.holder.visible = vis;
+        if (vis) any = true;
+        // 화면 한가운데에 거의 다 들어와 있을 때만 재생합니다(동시에 하나만).
+        const play = vis && Math.abs(s.sh) < 0.5 && !reduced;
         if (play && s.v.paused && s.loaded) s.v.play().catch(() => {});
-        if (!play && !s.v.paused) s.v.pause();
-      });
+        if (!play && !s.v.paused) {
+          s.v.pause();
+          s.rewind();
+        }
+        if (!vis) continue;
+        s.holder.position.y = -s.sh * viewH;
+        s.holder.scale.setScalar(scale);
+        // 창: 정면을 보되 포인터를 따라 아주 조금만 기울고, 아래에서 올라올 때는 윗변이 살짝 뒤로 누웠다가 제자리에서 펴집니다.
+        s.win.rotation.set(-pointer.y * 0.04 - s.sh * 0.22, pointer.x * 0.06, 0);
+        s.win.position.y = reduced ? 0 : Math.sin(t * 0.6 + s.sh) * 0.03;
+      }
+      root.visible = any;
     },
   };
 }

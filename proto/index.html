@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>시안 — 카드팩과 로고</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+    <style>
+      :root { --font: 'Pretendard Variable', Pretendard, system-ui, 'Malgun Gothic', sans-serif; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; background: #040405; color: #ececee; font-family: var(--font); overflow: hidden; }
+      canvas#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+      .tabs { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; padding: 5px; border-radius: 999px; background: rgba(20, 20, 22, 0.8); border: 1px solid rgba(255, 255, 255, 0.1); z-index: 5; }
+      .tabs button, .tools button { font: 600 13px var(--font); color: #a9a9b0; background: none; border: 0; padding: 8px 16px; border-radius: 999px; cursor: pointer; }
+      .tabs button[aria-pressed='true'] { background: #f4f4f6; color: #0b0b0d; }
+      .note { position: fixed; top: 20px; left: 20px; font: 600 12px var(--font); color: #77777e; letter-spacing: 0.04em; z-index: 5; }
+      .hint { position: fixed; left: 0; right: 0; bottom: 28px; text-align: center; font: 600 15px var(--font); color: #c9c9cf; z-index: 5; pointer-events: none; transition: opacity 0.4s; }
+      .hint b { color: #fff; font-weight: 800; }
+      .tools { position: fixed; top: 16px; right: 16px; display: flex; gap: 6px; z-index: 5; }
+      .tools button { border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(20, 20, 22, 0.8); }
+      .tools button[aria-pressed='true'] { color: #fff; border-color: rgba(255, 255, 255, 0.5); }
+      .hero { position: fixed; left: 0; right: 0; top: 57%; text-align: center; z-index: 4; pointer-events: none; display: none; }
+      .hero .eyebrow { font: 600 13px var(--font); color: #a9a9b0; }
+      .hero h1 { font: 800 clamp(30px, 5.4vw, 52px) var(--font); letter-spacing: -0.02em; margin: 14px 0 12px; color: #f4f4f6; }
+      .hero p { font: 500 16px var(--font); color: #c9c9cf; margin: 0 0 26px; }
+      .hero span { display: inline-block; font: 700 15px var(--font); padding: 14px 22px; border-radius: 999px; margin: 0 5px; }
+      .hero .a { background: #f4f4f6; color: #0b0b0d; }
+      .hero .b { border: 1px solid rgba(255, 255, 255, 0.14); color: #ececee; }
+      body.logo .hero { display: block; }
+      body.logo .only-pack { display: none; }
+      body:not(.logo) .only-logo { display: none; }
+    </style>
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <div class="note">시안 · 사이트에는 아직 적용하지 않았습니다</div>
+    <div class="tabs">
+      <button id="tab-pack" aria-pressed="true">카드팩</button>
+      <button id="tab-logo" aria-pressed="false">맨 위 로고</button>
+    </div>
+    <div class="tools">
+      <button id="again" class="only-pack">처음부터 다시</button>
+      <button id="floor" class="only-logo" aria-pressed="false">바닥 반사</button>
+    </div>
+    <div class="hero">
+      <div class="eyebrow">01 · 여러 AI가 서로의 답을 확인하는 곳</div>
+      <h1>하나의 진실, 여러 개의 시선.</h1>
+      <p>묻고, 만들고, 내보내는 AI 서비스 서른여덟 개를 계정 하나로.</p>
+      <span class="a">Parallax 시작하기</span><span class="b">서비스 둘러보기</span>
+    </div>
+    <div class="hint only-pack" id="hint"></div>
+    <script type="module" src="./proto.js"></script>
+  </body>
+</html>

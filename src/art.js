@@ -90,6 +90,32 @@ function markAt(g, A, L, R, u, { bar, ring, bead }) {
 function markSmall(g, cx, cy, s, style) {
   markAt(g, [cx, cy - 40 * s], [cx - 40 * s, cy + 40 * s], [cx + 40 * s, cy + 40 * s], 172 * s, style);
 }
+// 흰 빛 마크: 어둠 속 네온처럼 막대·고리·구슬이 모두 흰빛이고, 빛 테는 선 바로 둘레에만 좁게 맺힙니다
+// (넓게 번지는 뿌연 빛 없이 또렷하게). 지도(M)에는 포일을 거의 얹지 않아 무지갯빛으로 일렁이지 않습니다.
+// px: 그림 좌표 1이 실제 화소 몇 개인지(그림자 흐림은 변환을 받지 않으므로 직접 곱합니다).
+// ink: 선 색. 카드처럼 장면의 빛 번짐(블룸)을 받는 그림은 순백보다 한 단계 낮춰, 번짐 없이 그림 속 빛 테만 보이게 합니다.
+function neonMark(g, A, L, R, u, M, { a = 1, glow = 1, foil = 0, px = 1, ink = '#ffffff' } = {}) {
+  const draw = (col) => markAt(g, A, L, R, u, { bar: col, ring: col, bead: col });
+  if (M) {
+    if (foil > 0) draw(`rgba(255,255,255,${foil})`);
+    return;
+  }
+  g.save();
+  g.globalAlpha *= a;
+  g.shadowColor = 'rgba(255,255,255,0.8)';
+  g.shadowBlur = 0.05 * u * px * glow;
+  draw(ink);
+  draw(ink);
+  g.shadowColor = 'rgba(255,255,255,0.95)';
+  g.shadowBlur = 0.014 * u * px * glow;
+  draw(ink);
+  g.shadowBlur = 0;
+  draw(ink);
+  g.restore();
+}
+function neonSmall(g, cx, cy, s, M, opt) {
+  neonMark(g, [cx, cy - 40 * s], [cx - 40 * s, cy + 40 * s], [cx + 40 * s, cy + 40 * s], 172 * s, M, opt);
+}
 
 // 빛살 하나: 가운데가 밝고 양 끝으로 가늘어지며 사라집니다.
 function spike(g, x, y, len, w, ang, rgb, a) {
@@ -132,13 +158,17 @@ function chart(g, cx, cy, step, n, color, lw) {
   g.restore();
 }
 
-function chrome(g, y0, y1) {
+function chrome(g, y0, y1, k = 1) {
   const c = g.createLinearGradient(0, y0, 0, y1);
-  c.addColorStop(0, '#f1f1f3');
-  c.addColorStop(0.4, '#c4c4ca');
-  c.addColorStop(0.5, '#5f5f66');
-  c.addColorStop(0.58, '#a4a4ab');
-  c.addColorStop(1, '#e4e4e8');
+  const v = (hex) => {
+    const n = Math.round(parseInt(hex.slice(1, 3), 16) * k);
+    return `rgb(${n},${n},${Math.min(255, n + 4)})`;
+  };
+  c.addColorStop(0, v('#f1'));
+  c.addColorStop(0.4, v('#c4'));
+  c.addColorStop(0.5, v('#5f'));
+  c.addColorStop(0.58, v('#a4'));
+  c.addColorStop(1, v('#e4'));
   return c;
 }
 
@@ -258,7 +288,7 @@ export function packTextures() {
 
     // 머리: 상표와 배지
     g.textBaseline = 'middle';
-    markSmall(g, 110, 204, 0.42, { bar: C('#d6d6da', 1), ring: C('#f1f1f3', 1), bead: C('#ffffff', 1) });
+    neonSmall(g, 110, 204, 0.42, M, { glow: 0.8 });
     g.fillStyle = C('#f1f1f3', 0.9);
     g.textAlign = 'left';
     g.font = `800 38px ${FONT}`;
@@ -300,34 +330,9 @@ export function packTextures() {
       spike(g, e[0], e[1], 30, 4, 0, '255,255,255', M ? 0.9 : 0.85);
       spike(g, e[0], e[1], 30, 4, Math.PI / 2, '255,255,255', M ? 0.9 : 0.85);
     }
-    // 별빛: 원본 아이콘처럼 구슬 둘레의 은은한 빛만(십자 빛살 없음)
-    if (!M) {
-      const halo = g.createRadialGradient(S[0], S[1], 0, S[0], S[1], 0.2 * u);
-      halo.addColorStop(0, 'rgba(255,255,255,0.42)');
-      halo.addColorStop(0.35, 'rgba(255,255,255,0.15)');
-      halo.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = halo;
-      g.fillRect(S[0] - 0.2 * u, S[1] - 0.2 * u, 0.4 * u, 0.4 * u);
-    }
-    let bead = C('', 1);
-    let barC = C('', 1);
-    if (!M) {
-      // 원본 아이콘의 회색 무광 구슬
-      bead = g.createRadialGradient(S[0] - 0.0175 * u, S[1] - 0.02 * u, 3, S[0], S[1], 0.05 * u);
-      bead.addColorStop(0, '#dcdcdf');
-      bead.addColorStop(0.55, '#b9b9bd');
-      bead.addColorStop(1, '#8e8e94');
-      barC = g.createLinearGradient(0, L[1], 0, S[1]);
-      barC.addColorStop(0, '#85858b');
-      barC.addColorStop(0.6, '#a9a9af');
-      barC.addColorStop(1, '#c9c9cd');
-    }
-    if (M) {
-      // 큰 마크는 은빛이 주인공이라 무지갯빛을 조금만 얹습니다(세게 얹으면 네온처럼 번짐).
-      bead = C('', 0.12);
-      barC = C('', 0.5);
-    }
-    markAt(g, S, L, R, u, { bar: barC, ring: C('#dcdce0', 0.5), bead });
+    // 큰 마크: 흰 빛 마크(뿌연 후광 없이 선 둘레에만 좁은 빛)
+    // 순백이면 장면의 빛 번짐을 크게 받아 뿌옇게 퍼지므로, 카드처럼 한 단계 낮춘 흰색에 빛 테도 좁게 둡니다.
+    neonMark(g, S, L, R, u, M, { foil: 0.08, ink: CARD_INK, glow: 0.6 });
 
     // 제목
     spike(g, W / 2, 1196, 250, 3.5, 0, '255,255,255', M ? 0.9 : 0.8);
@@ -403,20 +408,21 @@ export function packTextures() {
 const TW = 400;
 const TH = 560;
 const K = 2; // 선명하게 보이도록 두 배로 그립니다.
-const SILVER = { bar: '#c9c9cd', ring: '#ececee', bead: '#ffffff' };
+// 카드의 흰 마크·글자 색: 장면의 빛 번짐 기준을 넘지 않는 밝은 흰색(넘으면 글자와 선이 뿌옇게 번짐)
+const CARD_INK = '#e6e6ea';
 
-function cardBase(g, M, cx, cy) {
+function cardBase(g, M, chartAt = null) {
   rr(g, 0, 0, TW, TH, 26);
   g.clip();
   if (!M) {
     const bg = g.createLinearGradient(0, 0, TW, TH);
-    bg.addColorStop(0, '#18181b');
-    bg.addColorStop(0.5, '#0a0a0c');
-    bg.addColorStop(1, '#141417');
+    bg.addColorStop(0, '#151518');
+    bg.addColorStop(0.5, '#08080a');
+    bg.addColorStop(1, '#111114');
     g.fillStyle = bg;
     g.fillRect(0, 0, TW, TH);
   }
-  chart(g, cx, cy, 62, 9, M ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.085)', 1);
+  if (chartAt) chart(g, chartAt[0], chartAt[1], 62, 9, M ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.06)', 1);
   g.strokeStyle = M ? 'rgba(255,255,255,0.7)' : 'rgba(214,214,220,0.55)';
   g.lineWidth = 1.5;
   rr(g, 14, 14, TW - 28, TH - 28, 16);
@@ -427,6 +433,19 @@ function cardBase(g, M, cx, cy) {
   g.stroke();
 }
 
+// 작은 별 하나: 또렷한 점과 좁은 빛 테
+function starDot(g, x, y, r, a, M) {
+  if (M) return;
+  g.save();
+  g.shadowColor = `rgba(255,255,255,${a})`;
+  g.shadowBlur = r * 4 * K;
+  g.fillStyle = `rgba(255,255,255,${a})`;
+  g.beginPath();
+  g.arc(x, y, r, 0, Math.PI * 2);
+  g.fill();
+  g.restore();
+}
+
 const BTN = { x: 34, y: 410, w: TW - 68, h: 60 };
 export function cardFrontTextures() {
   return pair(
@@ -434,25 +453,15 @@ export function cardFrontTextures() {
     TH * K,
     (g, C, M) => {
       g.scale(K, K);
-      cardBase(g, M, 200, 130);
+      cardBase(g, M, [200, 130]);
       // 바탕의 큰 마크: 두 시선이 $5 위의 한 점에서 만납니다(끝맺음 장면이 쓰는 세 점 자리 그대로).
-      g.save();
-      g.globalAlpha = M ? 0.25 : 0.13;
-      markSmall(g, 200, 214, 2.1, M ? { bar: '#fff', ring: '#fff', bead: '#fff' } : SILVER);
-      g.restore();
-      if (!M) {
-        const halo = g.createRadialGradient(200, 130, 0, 200, 130, 120);
-        halo.addColorStop(0, 'rgba(255,255,255,0.3)');
-        halo.addColorStop(0.4, 'rgba(255,255,255,0.07)');
-        halo.addColorStop(1, 'rgba(255,255,255,0)');
-        g.fillStyle = halo;
-        g.fillRect(80, 10, 240, 240);
-      }
+      // 뿌연 후광과 무지갯빛 없이, 옅고 또렷한 흰 선으로만 둡니다.
+      neonSmall(g, 200, 214, 2.1, M, { a: 0.045, glow: 0, px: K, ink: CARD_INK });
       // 머리
       g.textBaseline = 'middle';
-      markSmall(g, 46, 47, 0.24, { bar: C('#d6d6da', 1), ring: C('#f1f1f3', 1), bead: C('#ffffff', 1) });
+      neonSmall(g, 46, 47, 0.24, M, { glow: 1.4, px: K, ink: CARD_INK });
       g.textAlign = 'left';
-      g.fillStyle = C('#f1f1f3', 0.6);
+      g.fillStyle = C(CARD_INK, 0.25);
       g.font = `800 17px ${FONT}`;
       spaced(g, 3);
       g.fillText('PARALLAX', 66, 48);
@@ -471,30 +480,31 @@ export function cardFrontTextures() {
         g.shadowColor = 'rgba(0,0,0,0.6)';
         g.shadowBlur = 18;
         g.shadowOffsetY = 7;
-        g.fillStyle = chrome(g, 156, 284);
+        // 카드 위 크롬은 빛 번짐 기준 아래의 밝기로(넘으면 $5 둘레가 뿌옇게 번짐)
+        g.fillStyle = chrome(g, 156, 284, 0.86);
         g.fillText('$5', TW / 2, 282);
         g.restore();
         g.lineWidth = 1;
-        g.strokeStyle = 'rgba(255,255,255,0.55)';
+        g.strokeStyle = 'rgba(255,255,255,0.4)';
         g.strokeText('$5', TW / 2, 282);
       } else {
-        g.fillStyle = C('', 0.6);
+        g.fillStyle = C('', 0.35);
         g.fillText('$5', TW / 2, 282);
       }
       // 설명
       g.textBaseline = 'middle';
-      g.fillStyle = C('#f4f4f6', 0.2);
+      g.fillStyle = C(CARD_INK, 0);
       g.font = `800 30px ${FONT}`;
       g.fillText('가입 선물 크레딧', TW / 2, 334);
-      g.fillStyle = C('rgba(214,214,220,0.72)', 0);
-      g.font = `600 18px ${FONT}`;
+      g.fillStyle = C('rgba(226,226,232,0.92)', 0);
+      g.font = `600 19px ${FONT}`;
       g.fillText('계정 하나로 Parallax 모든 서비스에서 사용', TW / 2, 370);
       // 가입 버튼: 사이트의 흰 버튼과 같은 결
       rr(g, BTN.x, BTN.y, BTN.w, BTN.h, BTN.h / 2);
       if (!M) {
         const bt = g.createLinearGradient(0, BTN.y, 0, BTN.y + BTN.h);
-        bt.addColorStop(0, '#ffffff');
-        bt.addColorStop(1, '#d9d9de');
+        bt.addColorStop(0, '#ececf0');
+        bt.addColorStop(1, '#cfcfd5');
         g.fillStyle = bt;
         g.fill();
         g.fillStyle = '#0b0b0d';
@@ -513,16 +523,175 @@ export function cardFrontTextures() {
       g.fillText('FIRST LIGHT', TW - 32, TH - 40);
       spaced(g, 0);
     },
-    0.07
+    0.05
   );
 }
 
-// 뒷면 세 장: 인류가 처음으로 시차를 잰 세 별(1838~1840년). 색이 아니라 별과 좌표로 구분합니다.
+// 뒷면 세 장: 인류가 처음으로 시차를 잰 세 별(1838~1840년). 장마다 그림이 다릅니다.
+//   01 61 CYGNI  — 궤도: 지구 궤도 양 끝(두 고리)에서 별(꼭짓점)을 바라보는 연주시차 그림
+//   02 α CENTAURI — 빛살: 가장 가까운 별에서 사방으로 뻗는 빛
+//   03 VEGA       — 성도: 망점 하늘 위에 거문고자리 별을 이은 별자리
 export const VIEWS = [
-  { no: '01', star: '61 CYGNI', coord: 'RA 21h 06m · DEC +38° 44′', p: '0.286″', c: [128, 168] },
-  { no: '02', star: 'α CENTAURI', coord: 'RA 14h 39m · DEC −60° 50′', p: '0.747″', c: [200, 226] },
-  { no: '03', star: 'VEGA', coord: 'RA 18h 36m · DEC +38° 47′', p: '0.130″', c: [276, 160] },
+  { no: '01', star: '61 CYGNI', name: 'ORBIT · 궤도', coord: 'RA 21h 06m · DEC +38° 44′', p: '0.286″' },
+  { no: '02', star: 'α CENTAURI', name: 'BURST · 빛살', coord: 'RA 14h 39m · DEC −60° 50′', p: '0.747″' },
+  { no: '03', star: 'VEGA', name: 'LYRA · 성도', coord: 'RA 18h 36m · DEC +38° 47′', p: '0.130″' },
 ];
+
+function sky(g, seed, n, M) {
+  if (M) return;
+  const r = rng(seed);
+  for (let i = 0; i < n; i++) {
+    const b = r() ** 3;
+    g.fillStyle = `rgba(255,255,255,${0.1 + 0.5 * b})`;
+    g.beginPath();
+    g.arc(24 + r() * (TW - 48), 24 + r() * (TH - 48), 0.4 + b * 1.1, 0, Math.PI * 2);
+    g.fill();
+  }
+}
+
+// 01 궤도
+function backOrbit(g, C, M) {
+  const A = [200, 146];
+  const E = [200, 338]; // 궤도 중심(해)
+  const L = [104, 338];
+  const R = [296, 338];
+  sky(g, 31, 70, M);
+  // 비스듬히 누운 궤도면: 바깥으로 갈수록 옅어지는 동심 타원
+  g.save();
+  for (let k = 0; k < 6; k++) {
+    const rx = 96 * (1 + k * 0.32);
+    g.strokeStyle = C(`rgba(255,255,255,${k === 0 ? 0.55 : 0.24 - k * 0.03})`, k === 0 ? 0.5 : 0.35);
+    g.lineWidth = k === 0 ? 1.3 : 1;
+    if (k === 0) g.setLineDash([4, 5]);
+    else g.setLineDash([]);
+    g.beginPath();
+    g.ellipse(E[0], E[1], rx, rx * 0.26, 0, 0, Math.PI * 2);
+    g.stroke();
+  }
+  // 두 자리에서 별을 지나 먼 하늘까지 이어지는 시선
+  g.setLineDash([3, 5]);
+  g.strokeStyle = C('rgba(255,255,255,0.32)', 0.5);
+  g.lineWidth = 1;
+  for (const P of [L, R]) {
+    const dx = A[0] - P[0];
+    const dy = A[1] - P[1];
+    const d = Math.hypot(dx, dy);
+    g.beginPath();
+    g.moveTo(A[0] + (dx / d) * 18, A[1] + (dy / d) * 18);
+    g.lineTo(A[0] + (dx / d) * 110, A[1] + (dy / d) * 110);
+    g.stroke();
+  }
+  g.restore();
+  // 먼 하늘에 맺히는 두 겉보기 자리
+  for (const P of [L, R]) {
+    const dx = A[0] - P[0];
+    const dy = A[1] - P[1];
+    const d = Math.hypot(dx, dy);
+    starDot(g, A[0] + (dx / d) * 110, A[1] + (dy / d) * 110, 1.6, 0.9, M);
+  }
+  starDot(g, E[0], E[1], 2.2, 0.85, M);
+  neonMark(g, A, L, R, 270, M, { px: K, glow: 0.9, ink: CARD_INK });
+}
+
+// 02 빛살
+function backBurst(g, C, M) {
+  const A = [200, 186];
+  const L = [112, 352];
+  const R = [288, 352];
+  // 꼭짓점 별에서 사방으로 뻗는 가는 빛살(길고 짧은 것이 번갈아)
+  g.save();
+  g.lineCap = 'round';
+  const n = 120;
+  for (let i = 0; i < n; i++) {
+    const th = (i / n) * Math.PI * 2;
+    const long = i % 4 === 0;
+    const mid = i % 2 === 0;
+    const r0 = 14;
+    const r1 = long ? 330 : mid ? 210 : 140;
+    const gr = g.createLinearGradient(A[0], A[1], A[0] + Math.cos(th) * r1, A[1] + Math.sin(th) * r1);
+    const a = long ? 0.34 : mid ? 0.2 : 0.13;
+    gr.addColorStop(0, M ? `rgba(255,255,255,0.6)` : `rgba(255,255,255,${a})`);
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.strokeStyle = gr;
+    g.lineWidth = long ? 1.2 : 0.8;
+    g.beginPath();
+    g.moveTo(A[0] + Math.cos(th) * r0, A[1] + Math.sin(th) * r0);
+    g.lineTo(A[0] + Math.cos(th) * r1, A[1] + Math.sin(th) * r1);
+    g.stroke();
+  }
+  // 별 둘레의 옅은 빛(빛살 안쪽이 검게 비어 보이지 않게)
+  if (!M) {
+    const core = g.createRadialGradient(A[0], A[1], 0, A[0], A[1], 70);
+    core.addColorStop(0, 'rgba(255,255,255,0.16)');
+    core.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = core;
+    g.fillRect(A[0] - 70, A[1] - 70, 140, 140);
+  }
+  // 빛살을 끊는 두 겹의 고리
+  for (const [rad, a] of [[64, 0.3], [124, 0.16]]) {
+    g.strokeStyle = C(`rgba(255,255,255,${a})`, 0.4);
+    g.lineWidth = 1;
+    g.beginPath();
+    g.arc(A[0], A[1], rad, 0, Math.PI * 2);
+    g.stroke();
+  }
+  g.restore();
+  neonMark(g, A, L, R, 254, M, { px: K, glow: 1.1, ink: CARD_INK });
+}
+
+// 03 성도
+function backLyra(g, C, M) {
+  const A = [200, 150]; // 직녀성(베가)
+  const L = [124, 296];
+  const R = [276, 296];
+  // 망점 하늘: 별 자리 둘레가 짙고 가장자리로 갈수록 성기게
+  // 망점은 가장자리에서 0으로 사라지게 해, 네모난 영역이 보이지 않습니다.
+  const step = 13;
+  for (let y = 40; y < TH - 140; y += step) {
+    for (let x = 34 + (Math.round(y / step) % 2) * (step / 2); x < TW - 30; x += step) {
+      const d = Math.hypot((x - 200) / 176, (y - 250) / 180);
+      const f = Math.max(0, 1 - d);
+      if (f <= 0.01) continue;
+      g.fillStyle = M ? `rgba(255,255,255,${0.5 * f})` : `rgba(255,255,255,${0.08 + 0.22 * f})`;
+      g.beginPath();
+      g.arc(x, y, 0.45 + 1.1 * f, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  // 거문고자리: 베가 옆의 ε 쌍둥이 별, 고리 둘 아래로 이어지는 평행사변형
+  const eps = [[256, 118], [266, 130]];
+  const Q = [[150, 392], [262, 404]];
+  g.save();
+  g.strokeStyle = C('rgba(255,255,255,0.42)', 0.5);
+  g.lineWidth = 1.1;
+  g.setLineDash([]);
+  g.beginPath();
+  g.moveTo(L[0], L[1] + 13);
+  g.lineTo(Q[0][0], Q[0][1]);
+  g.lineTo(Q[1][0], Q[1][1]);
+  g.lineTo(R[0], R[1] + 13);
+  g.stroke();
+  g.setLineDash([2, 4]);
+  g.beginPath();
+  g.moveTo(A[0] + 16, A[1] - 6);
+  g.lineTo(eps[0][0], eps[0][1]);
+  g.stroke();
+  g.restore();
+  for (const [x, y] of [...eps, ...Q]) starDot(g, x, y, 2, 0.95, M);
+  // 별 이름(아주 작게)
+  g.textBaseline = 'middle';
+  g.textAlign = 'left';
+  g.fillStyle = C('rgba(214,214,220,0.55)', 0.3);
+  g.font = `600 9.5px ${FONT}`;
+  spaced(g, 1.2);
+  g.fillText('ε LYR', eps[1][0] + 8, eps[1][1] + 4);
+  g.fillText('γ', Q[1][0] + 7, Q[1][1] + 1);
+  g.textAlign = 'right';
+  g.fillText('β', Q[0][0] - 7, Q[0][1] + 1);
+  spaced(g, 0);
+  neonMark(g, A, L, R, 250, M, { px: K, glow: 0.9, ink: CARD_INK });
+}
+
 export function cardBackTextures(i) {
   const v = VIEWS[i];
   return pair(
@@ -530,24 +699,8 @@ export function cardBackTextures(i) {
     TH * K,
     (g, C, M) => {
       g.scale(K, K);
-      cardBase(g, M, v.c[0], v.c[1]);
-      if (!M) {
-        const r = rng(31 + i * 7);
-        for (let n = 0; n < 90; n++) {
-          const b = r() ** 3;
-          g.fillStyle = `rgba(255,255,255,${0.1 + 0.5 * b})`;
-          g.beginPath();
-          g.arc(24 + r() * (TW - 48), 24 + r() * (TH - 48), 0.4 + b * 1.1, 0, Math.PI * 2);
-          g.fill();
-        }
-        const halo = g.createRadialGradient(200, 214, 0, 200, 214, 110);
-        halo.addColorStop(0, 'rgba(255,255,255,0.2)');
-        halo.addColorStop(0.4, 'rgba(255,255,255,0.05)');
-        halo.addColorStop(1, 'rgba(255,255,255,0)');
-        g.fillStyle = halo;
-        g.fillRect(90, 104, 220, 220);
-      }
-      markSmall(g, 200, 264, 1.25, { bar: C('#b4b4ba', 0.45), ring: C('#dcdce0', 0.45), bead: C('#f1f1f3', 0.3) });
+      cardBase(g, M);
+      [backOrbit, backBurst, backLyra][i](g, C, M);
       g.textBaseline = 'middle';
       g.textAlign = 'left';
       g.fillStyle = C('rgba(214,214,220,0.75)', 0.5);
@@ -557,7 +710,7 @@ export function cardBackTextures(i) {
       g.textAlign = 'right';
       g.fillText(v.star, TW - 34, 46);
       g.textAlign = 'center';
-      g.fillStyle = C('#f1f1f3', 0.7);
+      g.fillStyle = C(CARD_INK, 0.25);
       g.font = `800 19px ${FONT}`;
       spaced(g, 7);
       g.fillText('PARALLAX', TW / 2 + 3.5, TH - 104);
@@ -565,18 +718,18 @@ export function cardBackTextures(i) {
       g.font = `600 12.5px ${FONT}`;
       spaced(g, 1.5);
       g.fillText(v.coord, TW / 2, TH - 72);
-      g.fillText(`시차 p = ${v.p}`, TW / 2, TH - 50);
+      g.fillText(`${v.name}  ·  시차 p = ${v.p}`, TW / 2, TH - 50);
       spaced(g, 0);
     },
-    0.1
+    0.08
   );
 }
 
 export const ALL_TEXT =
-  'PARALLAX WELCOME PACK CREDIT FIRST LIGHT 첫 관측 카드 3장 · 한 장을 고르세요 $5 가입 선물 크레딧 계정 하나로 모든 서비스에서 사용 무료 가입하기 → parallax.kr 시선 시차 p = 0123456789 RA DEC CYGNI CENTAURI VEGA';
+  'PARALLAX WELCOME PACK CREDIT FIRST LIGHT 첫 관측 카드 3장 · 한 장을 고르세요 $5 가입 선물 크레딧 계정 하나로 모든 서비스에서 사용 무료 가입하기 → parallax.kr 시선 시차 p = 0123456789 RA DEC CYGNI CENTAURI VEGA ORBIT 궤도 BURST 빛살 LYRA 성도 ε LYR γ β α ·';
 
-// ---------- 로고 판: 원본 아이콘 그림 + 금속 반응 지도 ----------
-// 모양은 원본 그대로 두고, 막대·고리·구슬만 금속으로 반응하도록 거칠기·금속성·높이 지도를 함께 만듭니다.
+// ---------- 로고 판: 원본 아이콘 모양 + 흰 빛 마크 ----------
+// 모양(비례)은 원본 그대로 두고, 마크는 어둠 속 네온처럼 또렷한 흰빛으로 그립니다.
 export function iconMaps() {
   const N = 2048;
   const u = (v) => v * N;
@@ -610,46 +763,48 @@ export function iconMaps() {
     g.arc(ax, ay, ro, 0, Math.PI * 2); // 구슬 = 고리와 같은 크기의 원
     g.fill();
   };
+  // 흰 빛 마크: 막대·고리·구슬이 모두 흰빛이고, 빛 테는 선 바로 둘레에만 좁게(뿌연 큰 후광 없음).
+  const neon = (g) => {
+    g.shadowColor = 'rgba(255,255,255,0.55)';
+    g.shadowBlur = u(0.016);
+    shapes(g, '#ffffff', '#ffffff', '#ffffff');
+    g.shadowColor = 'rgba(255,255,255,0.8)';
+    g.shadowBlur = u(0.006);
+    shapes(g, '#ffffff', '#ffffff', '#ffffff');
+    g.shadowBlur = 0;
+    shapes(g, '#ffffff', '#ffffff', '#ffffff');
+  };
   const map = canvasTex(N, N, (g) => {
     rr(g, 0, 0, N, N, u(0.2));
     const bg = g.createLinearGradient(0, 0, 0, N);
-    bg.addColorStop(0, '#202020');
-    bg.addColorStop(1, '#121212');
+    bg.addColorStop(0, '#141415');
+    bg.addColorStop(1, '#0a0a0b');
     g.fillStyle = bg;
     g.fill();
     g.save();
     g.clip();
-    const halo = g.createRadialGradient(ax, ay, 0, ax, ay, u(0.2));
-    halo.addColorStop(0, 'rgba(255,255,255,0.42)');
-    halo.addColorStop(0.35, 'rgba(255,255,255,0.15)');
-    halo.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = halo;
-    g.fillRect(0, 0, N, N);
-    const sp = g.createRadialGradient(ax - ro * 0.35, ay - ro * 0.4, ro * 0.05, ax, ay, ro);
-    sp.addColorStop(0, '#f1f1f3');
-    sp.addColorStop(0.55, '#cfcfd2');
-    sp.addColorStop(1, '#a3a3a8');
-    const lg = g.createLinearGradient(0, u(0.706), 0, ay);
-    lg.addColorStop(0, '#a4a4a9');
-    lg.addColorStop(0.6, '#c9c9cd');
-    lg.addColorStop(1, '#dedee1');
-    shapes(g, lg, '#ececee', sp);
+    neon(g);
     g.restore();
     // 판 가장자리의 아주 가는 밝은 테
     rr(g, u(0.002), u(0.002), N - u(0.004), N - u(0.004), u(0.2));
     g.lineWidth = u(0.003);
-    g.strokeStyle = 'rgba(255,255,255,0.16)';
+    g.strokeStyle = 'rgba(255,255,255,0.14)';
     g.stroke();
   });
-  // 거칠기(G)·금속성(B)
+  // 스스로 내는 빛: 마크와 그 둘레의 좁은 빛 테만(판은 검게)
+  const glow = canvasTex(N, N, (g) => {
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, N, N);
+    neon(g);
+  });
+  // 거칠기(G)·금속성(B): 판은 은은한 반사, 빛 마크는 무광(반사 줄이 맺히지 않게)
   const orm = canvasTex(
     N,
     N,
     (g) => {
       g.fillStyle = 'rgb(0,150,30)';
       g.fillRect(0, 0, N, N);
-      // 꼭짓점 구슬은 원본처럼 무광(금속 반사가 없어야 진주알처럼 번들거리지 않음)
-      shapes(g, 'rgb(0,62,255)', 'rgb(0,56,255)', 'rgb(0,210,0)');
+      shapes(g, 'rgb(0,235,0)', 'rgb(0,235,0)', 'rgb(0,235,0)');
     },
     false
   );
@@ -666,5 +821,5 @@ export function iconMaps() {
     },
     false
   );
-  return { map, orm, bump };
+  return { map, glow, orm, bump };
 }

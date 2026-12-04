@@ -12,10 +12,6 @@ const easeIO = (t) => {
   t = clamp(t);
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 };
-const smoothstep = (a, b, v) => {
-  const x = clamp((v - a) / (b - a));
-  return x * x * (3 - 2 * x);
-};
 const touch = matchMedia('(hover: none)').matches;
 
 const B = 0.42; // 배지 크기(바깥 반지름)
@@ -367,10 +363,17 @@ export function createPieces({ scene, featured, reduced }) {
       .addScaledVector(d, u * u * u);
   };
 
-  return {
+  const api = {
     id: 'pieces',
     group,
     shock,
+    // 정돈 여부는 스크롤 위치가 아니라 main.js가 정합니다: 정돈이 시작되면 스크롤을 붙잡아 두고,
+    // 배지가 모두 제자리에 앉은 뒤에야 다시 풀어 줍니다.
+    hold: false,
+    rush: false, // 메뉴로 건너뛰는 중이면 서둘러 앉힙니다.
+    settled() {
+      return tiles.every((x) => x.on && !x.fly);
+    },
     tiles, // 개발 중 검수용
     camera: { pos: [0, 0, 12], target: [0, 0, 0], center: true, offY: 0, offYP: 0, fitW: 7.6, fitWP: 7.2, fitH: 7.6 },
     hoverable(screen, project, ray) {
@@ -404,7 +407,7 @@ export function createPieces({ scene, featured, reduced }) {
     },
     pointerMove() {},
     pointerUp() {},
-    update({ p, t, dt, camera, shift, viewH, width, height, portrait }) {
+    update({ t, dt, camera, shift, viewH, width, height, portrait }) {
       const sh = shift.pieces;
       group.visible = Math.abs(sh) < 1.05;
       if (!group.visible) {
@@ -435,10 +438,8 @@ export function createPieces({ scene, featured, reduced }) {
       camLocal.copy(camera.quaternion);
 
       // 스크롤이 내려가는 만큼 배지가 하나씩 정돈 자리로 끌려갑니다(범주 순서대로, 조금씩 엇갈려).
-      const target = reduced ? (p.pieces > 0.2 ? 1 : 0) : smoothstep(0.15, 0.4, p.pieces);
-      // 빨리 내려가 버리면 아직 날고 있는 배지를 서둘러 제자리에 앉힙니다.
-      const hurry = p.pieces > 0.62 ? 2.2 : 1;
-      align = target;
+      align = api.hold ? 1 : 0;
+      const hurry = api.rush ? 2.2 : 1;
       const n = tiles.length;
 
       // 커서 쓸기 힘(마우스가 최근에 움직였을 때만)
@@ -647,5 +648,5 @@ export function createPieces({ scene, featured, reduced }) {
       } else tip.classList.remove('on');
     },
   };
+  return api;
 }
-
