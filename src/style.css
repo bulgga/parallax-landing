@@ -1,3 +1,10 @@
+@font-face {
+  font-family: 'Vantage Sans';
+  font-style: normal;
+  font-weight: 45 920;
+  font-display: swap;
+  src: url('/fonts/vantage-ko.woff2') format('woff2');
+}
 :root {
   --bg: #050506;
   --ink: #e9ecf2;
@@ -5,7 +12,7 @@
   --gold: #ececf0;
   --coral: #ff6f61;
   --line: rgba(233, 236, 242, 0.14);
-  --font: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  --font: 'Vantage Sans', -apple-system, BlinkMacSystemFont, system-ui, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
   --gutter: clamp(16px, 4vw, 56px);
 }
 
@@ -224,7 +231,7 @@ h1 { font-size: clamp(38px, 5vw, 72px); font-weight: 800; letter-spacing: -0.045
   height: 7px;
   border-radius: 50%;
   background: #fff2da;
-  box-shadow: 0 0 0 2px rgba(255, 200, 107, 0.16), 0 0 12px rgba(255, 200, 107, 0.8);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.14), 0 0 12px rgba(255, 255, 255, 0.6);
   flex: none;
 }
 .kicker b { font-weight: 700; color: #eceef3; letter-spacing: 0.02em; }
@@ -302,7 +309,7 @@ h3 { font-size: 22px; }
 }
 .ghost { border: 1px solid var(--line); background: rgba(10, 12, 18, 0.5); margin-top: 18px; }
 .ghost:hover { border-color: var(--gold); }
-.solid { border: 1px solid var(--gold); background: var(--gold); color: #14100a; box-shadow: 0 0 40px rgba(255, 200, 107, 0.35); }
+.solid { border: 1px solid var(--gold); background: var(--gold); color: #0b0b0d; box-shadow: 0 0 40px rgba(255, 255, 255, 0.2); }
 .solid:hover, .ghost:hover { transform: translateY(-2px); }
 .cta-row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 26px; }
 .cta-row .ghost { margin-top: 0; }
@@ -366,12 +373,6 @@ h3 { font-size: 22px; }
   pointer-events: auto;
 }
 
-
-/* 인트로: 로고가 그려지는 동안 글과 메뉴를 숨겨 둡니다. */
-.top, .dots, #hero .panel { transition: opacity 1.1s ease, transform 1.1s cubic-bezier(0.2, 0.7, 0.2, 1); }
-body.intro .top, body.intro .dots { opacity: 0; pointer-events: none; }
-body.intro #hero .panel { opacity: 0; transform: translateY(18px); }
-body.intro { overflow: hidden; }
 
 /* 분류별 전시관 */
 .show .eyebrow { display: flex; align-items: center; gap: 10px; color: var(--hue); }
@@ -485,10 +486,10 @@ body.intro { overflow: hidden; }
 #pack.revealed .pack-intro * { pointer-events: none !important; }
 #pack.revealed .offer { opacity: 1; transform: none; transition-delay: 0.35s; }
 #pack.revealed .offer a { pointer-events: auto !important; }
-.offer h2 .gold { background: linear-gradient(100deg, #ffe2aa, #ffc86b 60%, #ff9f5a); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.offer h2 .gold { background: linear-gradient(180deg, #ffffff 20%, #c4c4ca 52%, #8a8a92 58%, #e4e4e8 90%); -webkit-background-clip: text; background-clip: text; color: transparent; }
 /* 고른 카드 위에 겹친 가입 링크: 눈에는 안 보이고 키보드로 고를 때만 테두리가 보입니다. */
 .card-link { position: fixed; left: 0; top: 0; z-index: 5; pointer-events: none; color: transparent; font-size: 0; border-radius: 18px; outline: none; }
-.card-link:focus-visible { box-shadow: 0 0 0 3px var(--gold), 0 0 0 7px rgba(255, 200, 107, 0.25); }
+.card-link:focus-visible { box-shadow: 0 0 0 3px var(--gold), 0 0 0 7px rgba(255, 255, 255, 0.25); }
 #pack .hint { margin-top: 14px; }
 @media (max-aspect-ratio: 17/20) {
   .pack-panel { width: 100%; }

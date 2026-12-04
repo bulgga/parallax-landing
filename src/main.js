@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import './style.css';
 import { createBackdrop } from './backdrop.js';
 import { createStars } from './stars.js';
 import { createLogo } from './acts/logo.js';
@@ -16,10 +15,6 @@ import { AfterimagePass } from 'three/addons/postprocessing/AfterimagePass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { LABELS, clamp, smooth, damp } from './util.js';
-
-// 새로 고침해도 항상 맨 위, 인트로부터 시작합니다.
-if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-scrollTo(0, 0);
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const coarse = matchMedia('(hover: none) and (pointer: coarse)').matches;
@@ -42,7 +37,7 @@ const TAN = Math.tan(THREE.MathUtils.degToRad(45 / 2));
 // 후처리를 거치면 렌더러의 기본 안티앨리어싱이 꺼지므로, 다중 샘플 렌더 타깃을 직접 씁니다.
 const composer = new EffectComposer(
   renderer,
-  new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 2 })
+  new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: coarse ? 2 : 4 })
 );
 composer.addPass(new RenderPass(scene, camera));
 // 인트로에서만 켜는 잔상 효과
@@ -160,7 +155,6 @@ const ending = createEnding({ scene, pack, logo, reduced });
 acts[0].camera.fitH = logo.fitH;
 acts[0].camera.fitWP = logo.fitWP;
 acts[acts.length - 1].camera.fitH = logo.fitH + 0.7;
-document.body.classList.toggle('intro', !logo.intro.ui);
 // 스크롤·클릭·키 입력이 있으면 인트로를 빨리 감습니다.
 for (const ev of ['wheel', 'keydown', 'touchmove']) addEventListener(ev, () => logo.skip(), { passive: true });
 // 셰이더를 미리 컴파일해 로고가 굳는 순간 끊기지 않게 합니다.
@@ -200,10 +194,17 @@ const stepState = {};
 function updateSteps() {
   for (const [id, list] of Object.entries(steps)) {
     if (!list.length) continue;
+    if (id === 'flow' && sections.flow.classList.contains('stills')) {
+      delete stepState.flow;
+      continue;
+    }
     const idx = Math.min(list.length - 1, Math.floor(P[id] * list.length * 0.999));
     if (stepState[id] === idx) continue;
     stepState[id] = idx;
-    list.forEach((el, i) => el.classList.toggle('on', i === idx));
+    list.forEach((el, i) => {
+      el.classList.toggle('on', i === idx);
+      el.inert = i !== idx;
+    });
     sections[id].dataset.step = idx;
   }
 }
@@ -224,12 +225,12 @@ let portrait = false;
 // 몇 초마다 세 프레임만 그래픽 카드가 그리기를 마칠 때까지 기다려 실제로 걸린 시간을 잽니다
 // (절전 모드처럼 화면 갱신만 느려진 경우와 구별하려고, 프레임 간격 대신 이렇게 잽니다).
 const PR_MAX = Math.min(devicePixelRatio, 1.5);
-const PR_MIN = Math.min(PR_MAX, 0.85);
+const PR_MIN = Math.min(PR_MAX, 1); // 1배 아래로는 내리지 않습니다(흐릿해 보임).
 let prNow = PR_MAX;
 let prCeil = PR_MAX;
 const gl = renderer.getContext();
 const probePx = new Uint8Array(4);
-const perf = { next: 2.5, left: 0, sum: 0, good: 0 };
+const perf = { next: 2.5, left: 0, min: 1e9, good: 0 };
 const gpuSync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, probePx);
 function measuredRender() {
   if (document.hidden || clock < perf.next) {
@@ -240,18 +241,20 @@ function measuredRender() {
   const t0 = performance.now();
   composer.render();
   gpuSync();
-  perf.sum += performance.now() - t0;
+  perf.min = Math.min(perf.min, performance.now() - t0);
   if (++perf.left < 3) return;
-  const avg = perf.sum / 3;
-  perf.sum = perf.left = 0;
+  // 세 번 중 가장 빠른 값으로 판단합니다(잠깐 튄 프레임 하나로 해상도를 깎지 않게).
+  const avg = perf.min;
+  perf.min = 1e9;
+  perf.left = 0;
   perf.next = clock + 3;
-  if (avg > 14 && prNow > PR_MIN) {
+  if (avg > 16 && prNow > PR_MIN) {
     prCeil = Math.max(PR_MIN, prNow - 0.1);
-    prNow = Math.max(PR_MIN, prNow - (avg > 22 ? 0.3 : 0.15));
+    prNow = Math.max(PR_MIN, prNow - (avg > 24 ? 0.25 : 0.1));
     perf.good = 0;
     perf.next = clock + 1;
     resize();
-  } else if (avg < 7.5 && prNow < prCeil) {
+  } else if (avg < 10 && prNow < prCeil) {
     if (++perf.good >= 3) {
       prNow = Math.min(prCeil, prNow + 0.1);
       perf.good = 0;
@@ -461,7 +464,7 @@ const dots = [...document.querySelectorAll('.dots button')];
 dots.forEach((d) =>
   d.addEventListener('click', () => {
     const el = sections[d.dataset.go];
-    const target = el.offsetTop + (d.dataset.go === 'hero' ? 0 : innerHeight * 0.35);
+    const target = el.offsetTop + (d.dataset.go === 'hero' || el.classList.contains('stills') ? 0 : innerHeight * 0.35);
     scrollTo({ top: target, behavior: reduced ? 'auto' : 'smooth' });
   })
 );
@@ -469,7 +472,7 @@ document.querySelectorAll('[data-jump]').forEach((a) =>
   a.addEventListener('click', (e) => {
     e.preventDefault();
     const el = sections[a.dataset.jump];
-    scrollTo({ top: el.offsetTop + innerHeight * 0.35, behavior: reduced ? 'auto' : 'smooth' });
+    scrollTo({ top: el.offsetTop + (el.classList.contains('stills') ? 0 : innerHeight * 0.35), behavior: reduced ? 'auto' : 'smooth' });
   })
 );
 document.querySelector('.brand').addEventListener('click', (e) => {
@@ -510,7 +513,6 @@ function tick(now) {
   ctx.pointer.y = pointer.sy;
   logo.update(ctx);
   if (logo.intro.active && scrollY > 40) logo.finish();
-  document.body.classList.toggle('intro', !logo.intro.ui);
   afterimage.enabled = logo.intro.afterimage > 0.01;
   afterimage.uniforms.damp.value = logo.intro.afterimage;
   scene.environmentRotation.y = pointer.sx * 0.06;
@@ -544,10 +546,28 @@ function tick(now) {
   updateLabels();
 }
 function frame(now) {
+  frameId = 0;
+  if (document.hidden || covered) return;
   tick(now);
-  requestAnimationFrame(frame);
+  frameId = requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
+let frameId = 0;
+let covered = false;
+const apps = document.querySelector('#apps');
+function checkVisibility() {
+  const bounds = sections.flow.getBoundingClientRect();
+  covered = (sections.flow.classList.contains('stills') && bounds.top <= 1 && bounds.bottom >= innerHeight - 1)
+    || apps.getBoundingClientRect().top < -innerHeight * 0.18;
+  if (!covered && !document.hidden && !frameId) {
+    last = performance.now();
+    frameId = requestAnimationFrame(frame);
+  }
+}
+addEventListener('scroll', checkVisibility, { passive: true });
+addEventListener('resize', checkVisibility);
+document.addEventListener('visibilitychange', checkVisibility);
+new ResizeObserver(checkVisibility).observe(sections.flow);
+checkVisibility();
 
 // 개발 중 화면 검수용: 패널이 가려져 프레임이 멈춰도 원하는 만큼 장면을 진행합니다.
 if (import.meta.env.DEV) {

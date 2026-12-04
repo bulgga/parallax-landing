@@ -3,6 +3,7 @@ import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { glowSprite, damp, clamp, lerp, ramp } from '../util.js';
+import { iconMaps } from '../art.js';
 
 // Parallax 마크: 꼭짓점의 빛 하나와 아래 두 고리를 잇는 Λ.
 // 어둠 속에서 로고의 선만 빛으로 그려진 뒤, 고른 완성형(VARIANT)으로 굳습니다.
@@ -55,6 +56,9 @@ if (FLAT) {
   C[0].set((0.268 - 0.5) * ICON, ICON_CY - (0.706 - 0.5) * ICON);
   C[1].set((0.732 - 0.5) * ICON, ICON_CY - (0.706 - 0.5) * ICON);
 }
+// 꼭짓점 구슬과 두 고리는 같은 크기의 원입니다(속이 찼는지 비었는지만 다름).
+const BEAD = 0.05; // 아이콘 폭 대비 반지름 = 고리 바깥 반지름
+const APEX_LINE = FLAT ? BEAD * ICON : APEX_R; // 빛 선이 꼭짓점에서 멈추는 자리(구슬 가장자리)
 
 // 아이콘 판의 3D 몸체: 앞면은 원본 아이콘과 같은 둥근 사각형, 둘레는 둥글게 깎인 금속 테로 뒤로 말려 들어갑니다.
 function iconSlab() {
@@ -137,8 +141,8 @@ function iconTexture() {
     g.strokeStyle = '#ececee';
     g.stroke();
   }
-  // 꼭짓점 구슬: 무광 은회색
-  const ar = u(0.066);
+  // 꼭짓점 구슬: 무광 은회색, 고리와 같은 크기
+  const ar = u(BEAD);
   const sp = g.createRadialGradient(ax - ar * 0.35, ay - ar * 0.4, ar * 0.05, ax, ay, ar);
   sp.addColorStop(0, '#f1f1f3');
   sp.addColorStop(0.55, '#cfcfd2');
@@ -438,7 +442,29 @@ export function createLogo({ scene, reduced }) {
   scene.add(group);
 
   // 원본 아이콘 판
-  const iconMat = new THREE.MeshBasicMaterial({ map: FLAT ? iconTexture() : null, transparent: true, opacity: 0, toneMapped: false, depthWrite: false });
+  // 그림은 원본 아이콘 그대로 두고, 막대·고리·구슬만 금속으로 반응하게 합니다(기울이면 빛이 막대를 타고 흐름).
+  // 원본의 밝기는 스스로 내는 빛으로 지키고, 그 위에 주변 조명의 반사가 얹힙니다.
+  const maps = FLAT ? iconMaps() : null;
+  const ICON_EM = 0.42;
+  const ICON_ENV = 1.9;
+  const iconMat = FLAT
+    ? new THREE.MeshPhysicalMaterial({
+        map: maps.map,
+        emissiveMap: maps.map,
+        emissive: '#ffffff',
+        emissiveIntensity: ICON_EM,
+        metalnessMap: maps.orm,
+        roughnessMap: maps.orm,
+        metalness: 1,
+        roughness: 1,
+        bumpMap: maps.bump,
+        bumpScale: 4,
+        envMapIntensity: ICON_ENV,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      })
+    : new THREE.MeshBasicMaterial({ transparent: true, opacity: 0 });
   const icon = new THREE.Mesh(new THREE.PlaneGeometry(ICON, ICON), iconMat);
   icon.position.set(0, ICON_CY, 0);
   icon.visible = FLAT;
@@ -448,7 +474,8 @@ export function createLogo({ scene, reduced }) {
   iconMat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, reveal);
     sh.fragmentShader = sh.fragmentShader
-      .replace('void main() {', 'uniform float uMark; uniform float uPlate; uniform vec2 uApex; void main() {')
+      .replace('void main() {', 'uniform float uMark; uniform float uPlate; uniform vec2 uApex; float revealLit = 1.0; void main() {')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= revealLit;')
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
@@ -460,7 +487,8 @@ export function createLogo({ scene, reduced }) {
           float plateA = 1.0 - smoothstep(R - 0.3, R, d);
           // 아직 다 드러나지 않은 판은 별빛에서 멀수록 어둡게(별이 판을 비추는 느낌)
           float lit = mix(0.35 + 0.9 * exp(-d * 3.2), 1.0, uPlate * uPlate);
-          diffuseColor.rgb *= mix(1.0, lit, 1.0 - markA);
+          revealLit = mix(1.0, lit, 1.0 - markA);
+          diffuseColor.rgb *= revealLit;
           diffuseColor.a *= max(markA, plateA);
         }`
       );
@@ -469,7 +497,6 @@ export function createLogo({ scene, reduced }) {
   let slab = null;
   let slabFace = null;
   let slabRim = null;
-  let flare = null;
   if (FLAT) {
     // 테는 매끈한 금속이되 너무 거울 같지 않게 둡니다(가는 반사가 화소 단위로 깜빡이면 지직거려 보임).
     const off = { polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 };
@@ -480,40 +507,7 @@ export function createLogo({ scene, reduced }) {
     group.add(slab);
     icon.position.z = 0.012;
     icon.renderOrder = 2;
-    // 꼭짓점의 별빛: 밝은 심과 가로로 긴 빛줄기, 세로·사선의 짧은 회절 빛살
-    flare = new THREE.Mesh(
-      new THREE.PlaneGeometry(1, 1),
-      new THREE.ShaderMaterial({
-        transparent: true,
-        depthWrite: false,
-        depthTest: false,
-        toneMapped: false,
-        blending: THREE.AdditiveBlending,
-        uniforms: { uI: { value: 0 }, uRot: { value: 0 }, uSpike: { value: 1 } },
-        vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-        fragmentShader: `
-          uniform float uI; uniform float uRot; uniform float uSpike; varying vec2 vUv;
-          float streak(vec2 p, float ang, float len, float thin){
-            float c = cos(ang), s = sin(ang);
-            vec2 q = vec2(c * p.x + s * p.y, -s * p.x + c * p.y);
-            return exp(-abs(q.y) * thin) * exp(-abs(q.x) * len);
-          }
-          void main(){
-            vec2 p = (vUv - 0.5) * 2.0;
-            float r = length(p);
-            float core = exp(-r * r * 400.0) * 0.9 + exp(-r * r * 60.0) * 0.16 + exp(-r * 6.0) * 0.08;
-            float sp = streak(p, uRot, 2.2, 140.0) * 0.9
-                     + streak(p, uRot + 1.5708, 4.5, 160.0) * 0.55
-                     + streak(p, uRot + 0.785, 9.0, 220.0) * 0.22
-                     + streak(p, uRot - 0.785, 9.0, 220.0) * 0.22;
-            float a = (core + sp * uSpike) * uI * smoothstep(1.0, 0.7, r);
-            gl_FragColor = vec4(vec3(1.0, 0.99, 0.97) * a, 1.0);
-          }`,
-      })
-    );
-    flare.position.set(A.x, A.y, 0.06);
-    flare.renderOrder = 12;
-    group.add(flare);
+    // (꼭짓점의 십자 빛살은 원본 아이콘에 없으므로 두지 않습니다.)
 
   }
 
@@ -555,8 +549,8 @@ export function createLogo({ scene, reduced }) {
       out.set(c.x + Math.cos(th) * RING_R, c.y + Math.sin(th) * RING_R, zLine);
     } else {
       const f = (tau - RING_PART) / (1 - RING_PART);
-      const y = lerp(c.y + u.y * RING_R, A.y - u.y * APEX_R, f);
-      out.set(lerp(c.x + u.x * RING_R, A.x - u.x * APEX_R, f), y, zLine + liftAt(y));
+      const y = lerp(c.y + u.y * RING_R, A.y - u.y * APEX_LINE, f);
+      out.set(lerp(c.x + u.x * RING_R, A.x - u.x * APEX_LINE, f), y, zLine + liftAt(y));
     }
     return out;
   }
@@ -676,6 +670,9 @@ export function createLogo({ scene, reduced }) {
     reveal.uPlate.value = plateK;
     iconMat.opacity = markK > 0.001 ? 1 : 0;
     iconMat.color.setScalar(0.38 + 0.62 * lit);
+    iconMat.emissiveIntensity = ICON_EM * (0.38 + 0.62 * lit);
+    // 금속 반사는 판이 다 드러난 뒤에 올라옵니다(그 전에는 어둠 속에 빛 선만 보이도록).
+    iconMat.envMapIntensity = ICON_ENV * rimK * (0.38 + 0.62 * lit);
     slabFace.opacity = rimK;
     slabRim.opacity = rimK * rimK;
     slabFace.depthWrite = slabRim.depthWrite = rimK > 0.98;
@@ -683,13 +680,6 @@ export function createLogo({ scene, reduced }) {
     slabRim.envMapIntensity = 1.1 * rimK * (0.55 + 0.45 * lit);
     backlight.material.opacity = 0.2 * rimK;
 
-    // 꼭짓점: 두 시선이 만나는 자리에 별 하나가 조용히 켜져 그대로 남습니다.
-    const ember = easeIO(clamp((it - arrive + 0.15) / 0.6));
-    const apexLit = atEnd ? endLit[0] : 1;
-    flare.material.uniforms.uI.value = ember * apexLit;
-    flare.scale.setScalar(2.4);
-    flare.material.uniforms.uRot.value = sway * 0.35;
-    flare.material.uniforms.uSpike.value = 0.7;
 
     // 식는 빛: 흰빛에서 은빛으로 바래며 아이콘의 막대·고리에 자리를 넘깁니다.
     warm.copy(WARM0).lerp(SILVER, markK);
@@ -700,14 +690,16 @@ export function createLogo({ scene, reduced }) {
     group,
     intro,
     variant: VARIANT,
-    fitH: FLAT ? 9.6 : VARIANT === 1 ? 8.4 : 6.2,
+    // 판을 조금 작게 두어 위 메뉴와 아래 글 사이에 숨 쉴 틈을 둡니다.
+    fitH: FLAT ? 11.2 : VARIANT === 1 ? 8.4 : 6.2,
     fitWP: VARIANT === 1 ? 8.6 : 6.2,
     endLit,
     // 점 i(0: 꼭짓점 구슬, 1·2: 아래 고리)의 장면 속 위치와 반지름
     beadWorld(i, out) {
       const m = i === 0 ? bead.mesh : rings[i - 1].mesh;
       m.getWorldPosition(out);
-      return m.getWorldScale(tmpScale).x * (i === 0 ? 1 : RING_R);
+      // 원본 아이콘 모드의 구슬은 고리와 같은 크기입니다.
+      return m.getWorldScale(tmpScale).x * (i === 0 ? (FLAT ? APEX_LINE / APEX_R : 1) : RING_R);
     },
     restart() {
       introT = -0.6;

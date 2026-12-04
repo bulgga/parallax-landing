@@ -7,7 +7,7 @@ import { glowSprite, clamp, damp } from '../util.js';
 // 타자를 치는 앞부분은 건너뛰고, 결과가 나오기 시작하는 지점부터 짧게 되풀이합니다.
 
 export const FEATURED = ['chat', 'zero', 'iris', 'browser'];
-const FONT = '"Pretendard Variable", Pretendard, system-ui, sans-serif';
+const FONT = '"Vantage Sans", system-ui, sans-serif';
 const PPU = 210; // 1 단위 길이당 캔버스 픽셀
 
 // ---------- 서비스별 영상 ----------
@@ -100,7 +100,9 @@ export function createFlow({ scene, reduced }) {
   win.add(top.mesh);
 
   // 화면: 서비스마다 영상 한 판. 지금 단계의 판만 보이고 재생됩니다.
-  const screens = SVC.map((svc) => {
+  const section = document.getElementById('flow');
+  const screens = [];
+  function createScreen(svc) {
     const v = document.createElement('video');
     v.muted = true;
     v.loop = false; // 구간 되풀이는 아래에서 직접 합니다.
@@ -108,7 +110,6 @@ export function createFlow({ scene, reduced }) {
     v.setAttribute('playsinline', '');
     v.preload = 'none';
     v.crossOrigin = 'anonymous';
-    v.poster = svc.video + '.jpg';
     const tex = new THREE.VideoTexture(v);
     tex.colorSpace = THREE.SRGBColorSpace;
     // 첫 프레임 전에는 포스터 그림을 씁니다.
@@ -120,7 +121,7 @@ export function createFlow({ scene, reduced }) {
     mesh.position.set(0, -WH / 2 + 0.1 + SH / 2, 0.075);
     mesh.renderOrder = 1;
     win.add(mesh);
-    const s = { v, tex, posterTex, mat, mesh, loaded: false, live: false, fade: 0 };
+    const s = { v, mat, mesh, loaded: false };
     const [c0, c1] = svc.clip;
     s.rewind = () => {
       if (v.readyState >= 1) v.currentTime = c0;
@@ -131,16 +132,14 @@ export function createFlow({ scene, reduced }) {
     });
     v.addEventListener('ended', () => {
       s.rewind();
-      v.play().catch(() => {});
     });
     v.addEventListener('loadeddata', () => {
       fitContain(mesh, v.videoWidth, v.videoHeight);
       mat.map = tex;
       mat.needsUpdate = true;
-      s.live = true;
     });
     return s;
-  });
+  }
   // 영상을 자르지 않고 화면 안에 통째로 넣습니다(비율이 다르면 위아래나 양옆이 조금 빕니다).
   function fitContain(mesh, w, h) {
     const want = SW / SH;
@@ -153,10 +152,9 @@ export function createFlow({ scene, reduced }) {
   let step = -1;
   let a = 0;
   const fade = [0, 0, 0, 0];
-  let wanted = false; // 영상을 불러오기 시작했는지
 
   if (document.fonts) {
-    document.fonts.load(`600 20px "Pretendard Variable"`, 'parallax.kr').then(() => {
+    document.fonts.load('600 20px "Vantage Sans"', 'parallax.kr').then(() => {
       topKey = '';
       top.redraw();
     });
@@ -168,17 +166,6 @@ export function createFlow({ scene, reduced }) {
     if (key === topKey) return;
     topKey = key;
     top.set({ addr: SVC[i].addr });
-  }
-
-  function loadVideos() {
-    if (wanted) return;
-    wanted = true;
-    screens.forEach((s, i) => {
-      const src = SVC[i].video + '.mp4';
-      s.v.src = src;
-      s.v.preload = 'auto';
-      s.loaded = true;
-    });
   }
 
   function setOpacity(mesh, o) {
@@ -200,9 +187,7 @@ export function createFlow({ scene, reduced }) {
     },
     update({ p, t, dt, pointer, shift, viewH }) {
       const sh = shift.flow;
-      // 가까워지면 영상을 미리 불러 둡니다.
-      if (Math.abs(sh) < 1.6) loadVideos();
-      root.visible = Math.abs(sh) < 1.05;
+      root.visible = !section.classList.contains('stills') && Math.abs(sh) < 1.05;
       if (!root.visible) {
         if (step !== -1) screens.forEach((s) => s.v.pause());
         step = -1;
@@ -214,6 +199,7 @@ export function createFlow({ scene, reduced }) {
         step = ns;
         a = 0;
         topKey = '';
+        screens[step] ??= createScreen(SVC[step]);
         screens[step].rewind();
       }
       a += dt;
@@ -231,6 +217,11 @@ export function createFlow({ scene, reduced }) {
         fade[i] += ((i === step ? 1 : 0) - fade[i]) * damp(6, dt);
         setOpacity(s.mesh, fade[i]);
         const play = i === step && onScreen && !reduced;
+        if (play && !s.loaded) {
+          s.loaded = true;
+          s.v.preload = 'auto';
+          s.v.src = SVC[i].video + '.mp4';
+        }
         if (play && s.v.paused && s.loaded) s.v.play().catch(() => {});
         if (!play && !s.v.paused) s.v.pause();
       });

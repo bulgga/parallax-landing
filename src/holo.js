@@ -4,7 +4,7 @@ export const CARD_W = 1.3;
 export const CARD_H = 1.82;
 const TW = 400;
 const TH = 560;
-const FONT = '"Pretendard Variable", Pretendard, system-ui, sans-serif';
+const FONT = '"Vantage Sans", system-ui, sans-serif';
 
 // 보는 각도와 기울기에 따라 무지갯빛이 흐르는 홀로그램 포일 재질
 // layer를 주면 카드 속 두 깊이에 같은 그림을 한 번 더 그려, 기울이면 층이 어긋나 보이는 '카드 속 시차'를 만듭니다.

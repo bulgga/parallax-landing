@@ -1,0 +1,59 @@
+/* Mobile and static fallback share the same service panels and destinations. */
+.still-frame { display: none; }
+#flow.stills { height: auto; background: #090a0d; border-block: 1px solid var(--line); }
+#flow.stills .stage { position: relative; height: auto; min-height: 100svh; align-items: flex-start; padding: 84px var(--gutter) 46px; }
+#flow.stills .show-panel { width: min(100%, 540px); margin: 0 auto; padding: 0; align-self: flex-start; background: none; text-align: left; }
+#flow.stills .steps { display: block; }
+#flow.stills .step { opacity: 1; transform: none; }
+#flow.stills.managed .step:not(.on) { display: none; }
+#flow.stills:not(.managed) .step + .step { margin-top: 40px; }
+#flow.stills:not(.managed) .step a { pointer-events: auto !important; }
+.service-switch { display: flex; gap: 2px; margin: 0 0 27px; padding: 4px; background: #17181d; border: 1px solid #2b2c31; border-radius: 14px; }
+.service-switch button { flex: 1; min-width: 0; min-height: 40px; padding: 5px 2px; border: 0; border-radius: 10px; background: none; color: #a9aab3; font-size: 14px; font-weight: 650; cursor: pointer; }
+.service-switch button[aria-pressed=true] { background: #eeeef0; color: #16171c; }
+#flow.stills .eyebrow { justify-content: start; margin: 0 0 9px; color: #a6a8b3; font-size: 12px; }
+#flow.stills .eyebrow i { width: 6px; height: 6px; background: #d4d8e5; box-shadow: none; }
+#flow.stills .eyebrow small { display: inline; font-size: 11px; letter-spacing: .03em; }
+#flow.stills h2 { font-size: clamp(24px, 6.1vw, 32px); line-height: 1.2; text-wrap: initial; }
+#flow.stills h2 .grad { display: block; }
+#flow.stills.managed .show-body { display: none; }
+#flow.stills .feature { margin: 14px 0 0; max-width: none; min-height: 50px; }
+#flow.stills .feature small { display: none; }
+.stills .still-frame { display: block; margin: 20px 0 0; overflow: hidden; border: 1px solid #32343b; background: #15161b; border-radius: 15px; }
+.still-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 7px 3px 14px; }
+.still-source { font-size: 12px; font-weight: 600; color: #b7bac4; }
+.still-switch { display: flex; }
+.still-switch button { position: relative; padding: 8px 11px; min-height: 38px; color: #9b9eaa; font-size: 13px; font-weight: 600; border: 0; cursor: pointer; background: transparent; }
+.still-switch button[aria-pressed=true] { color: #fff; }
+.still-switch button[aria-pressed=true]::after { content: ''; position: absolute; bottom: 3px; left: 11px; right: 11px; height: 2px; background: currentColor; border-radius: 2px; }
+.still-image { display: grid; place-items: center; width: 100%; aspect-ratio: 1.48; background: #101115; }
+.still-image img { width: 100%; height: 100%; object-fit: contain; min-height: 0; }
+.still-frame figcaption { min-height: 66px; padding: 12px 14px; color: #e1e2e8; font-size: 14px; line-height: 1.5; }
+.piece-actions { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 12px; }
+.piece-actions .ghost { min-height: 44px; margin: 0 !important; }
+#service-directory { color: var(--ink); width: min(560px, calc(100% - 28px)); max-height: 80svh; padding: 0; border: 1px solid #40424c; border-radius: 18px; background: #131419; }
+#service-directory::backdrop { background: #04050bcf; }
+.directory-inner { padding: 0 20px 24px; }
+.directory-inner header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 0; background: #131419; }
+.directory-inner h2 { font-size: 22px; }
+.directory-inner button, .directory-groups a { display: inline-flex; align-items: center; min-height: 42px; padding: 4px 12px; font-size: 14px; border: 1px solid #373941; border-radius: 10px; background: #202127; color: var(--ink); text-decoration: none; cursor: pointer; }
+.directory-groups section + section { margin-top: 18px; }
+.directory-groups h3 { margin: 0 0 5px; font-size: 14px; }
+.directory-groups a { margin: 4px 4px 0 0; }
+.directory-groups a:hover, .directory-groups a:focus-visible { border-color: #b7becd; }
+
+/* Basic HTML remains usable when graphics initialization is unavailable. */
+.static-site #scene, .static-site .dots, .static-site #tilt, .static-site .pack-intro,
+.static-site #pieces .step, .static-site #card-link { display: none; }
+.scene-unavailable #hero .stage::before { content: ''; position: absolute; inset: 13% 10% 52%; background: url('/apple-touch-icon.png') center / contain no-repeat; }
+.static-site #pieces, .static-site #pack, .static-site #cta { height: auto; }
+.static-site #pieces .stage, .static-site #pack .stage, .static-site #cta .stage { height: auto; padding: 48px var(--gutter); }
+.static-site #pieces .panel, .static-site #pack .panel, .static-site #cta .panel { width: min(100%, 680px); margin: auto; padding: 0; text-align: center; background: none; }
+.static-site #pack .offer { opacity: 1; transform: none; }
+.static-site #pack .offer a { pointer-events: auto !important; }
+.static-site #pack .pack-row { justify-content: center; }
+.static-site #pack .offer p, .static-site #pieces .eyebrow { display: none; }
+.directory-fallback-title { display: none; }
+.static-site .directory-fallback-title { display: block; }
+.offer, #pack.revealed .pack-intro { visibility: hidden; }
+#pack.revealed .offer, .static-site .offer { visibility: visible; }

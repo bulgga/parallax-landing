@@ -38,7 +38,13 @@ function polygon(n, rot = Math.PI / 2, inner = null) {
 const SHAPES = {
   think: { pts: polygon(6), round: 0.16, icon: 0.78, cy: 0 }, // 육각형
   make: { pts: polygon(4, Math.PI / 4).map((p) => p.multiplyScalar(1.02)), round: 0.24, icon: 0.74, cy: 0 }, // 둥근 사각
-  ship: { pts: polygon(3), round: 0.2, icon: 0.5, cy: -0.12 }, // 삼각형
+  // 방패: 평평한 윗변, 곧은 옆선, 아래로 모이는 끝(다른 다섯 모양과 겹치지 않음)
+  ship: {
+    pts: [[-0.84, 0.86], [-0.84, -0.12], [0, -0.98], [0.84, -0.12], [0.84, 0.86]].map(([x, y]) => new THREE.Vector2(x, y)),
+    round: 0.22,
+    icon: 0.66,
+    cy: 0.1,
+  },
   keep: { pts: polygon(4, Math.PI / 2), round: 0.14, icon: 0.62, cy: 0 }, // 마름모
   lens: { pts: null, round: 0, icon: 0.8, cy: 0 }, // 원
   play: { pts: polygon(5, Math.PI / 2, 0.66), round: 0.1, icon: 0.5, cy: -0.02 }, // 별
@@ -68,19 +74,28 @@ function roundedShape(pts, r) {
 
 function badgeGeometry(cat) {
   const sh = SHAPES[cat];
-  let shape;
-  if (sh.pts) shape = roundedShape(sh.pts.map((p) => p.clone().multiplyScalar(B)), sh.round * B);
-  else {
-    shape = new THREE.Shape();
-    shape.absarc(0, 0, B * 0.92, 0, Math.PI * 2, false);
+  // 윤곽을 촘촘한 점 목록으로 직접 만듭니다. 곡선 하나로 둔 원은 10각형처럼 꺾이고,
+  // 시작점과 끝점이 겹친 자리에서 테가 깨져 보이기 때문입니다.
+  let pts;
+  if (sh.pts) {
+    pts = roundedShape(sh.pts.map((p) => p.clone().multiplyScalar(B)), sh.round * B).getPoints(12);
+  } else {
+    const n = 96;
+    pts = Array.from({ length: n }, (_, i) => {
+      const a = (i / n) * Math.PI * 2;
+      return new THREE.Vector2(Math.cos(a) * B * 0.92, Math.sin(a) * B * 0.92);
+    });
   }
-  const geo = new THREE.ExtrudeGeometry(shape, {
+  // 겹친 점(이웃끼리 거의 같은 점, 끝점 = 시작점)을 지웁니다.
+  const clean = [];
+  for (const p of pts) if (!clean.length || clean[clean.length - 1].distanceTo(p) > 1e-4) clean.push(p);
+  while (clean.length > 3 && clean[0].distanceTo(clean[clean.length - 1]) < 1e-4) clean.pop();
+  const geo = new THREE.ExtrudeGeometry(new THREE.Shape(clean), {
     depth: 0.05,
     bevelEnabled: true,
     bevelThickness: 0.035,
     bevelSize: 0.03,
     bevelSegments: 3,
-    curveSegments: 10,
   });
   geo.translate(0, 0, -0.025);
   geo.computeBoundingSphere();
@@ -89,13 +104,13 @@ function badgeGeometry(cat) {
 
 function iconTexture(id) {
   const c = document.createElement('canvas');
-  c.width = c.height = 128;
+  c.width = c.height = 256;
   const g = c.getContext('2d');
   g.strokeStyle = '#ffffff';
-  drawIcon(g, id, 14, 14, 100, 2.4);
+  drawIcon(g, id, 28, 28, 200, 2.4);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -116,13 +131,14 @@ export function createPieces({ scene, featured, reduced }) {
   const R = rng(23);
 
   // ---------- 배지: 범주마다 모양·색이 다른 검은 판 + 제 색 금속 테 + 빛나는 아이콘 ----------
-  const faceMat = new THREE.MeshStandardMaterial({ color: '#0c0d10', metalness: 0.4, roughness: 0.42, envMapIntensity: 0.7 });
+  // 조명·반사를 받지 않는 재질: 판은 짙은 색, 옆면(테)은 제 색 그대로. 각도에 따라 반짝이는 결이 없어 지직거리지 않습니다.
+  const faceMat = new THREE.MeshBasicMaterial({ color: '#0d0e11' });
   const kinds = {};
   for (const cat of CATEGORIES) {
     const hue = new THREE.Color(cat.hue);
     kinds[cat.id] = {
       geo: badgeGeometry(cat.id),
-      rim: new THREE.MeshStandardMaterial({ color: hue, metalness: 0.75, roughness: 0.32, envMapIntensity: 1.1, emissive: hue, emissiveIntensity: 0.12 }),
+      rim: new THREE.MeshBasicMaterial({ color: hue.clone().multiplyScalar(0.62) }),
       hue,
     };
   }
@@ -137,7 +153,7 @@ export function createPieces({ scene, featured, reduced }) {
     body.userData.index = i;
     const face = new THREE.Mesh(
       faceGeo,
-      new THREE.MeshBasicMaterial({ map: iconTexture(s.id), color: kind.hue.clone().multiplyScalar(1.05), transparent: true, depthWrite: false })
+      new THREE.MeshBasicMaterial({ map: iconTexture(s.id), color: kind.hue.clone().multiplyScalar(0.8), transparent: true, depthWrite: false })
     );
     const isz = shape.icon * B * 1.5;
     face.scale.set(isz, isz, 1);
@@ -333,7 +349,7 @@ export function createPieces({ scene, featured, reduced }) {
     const side = new THREE.Vector3(R() - 0.5, R() - 0.5, 0).normalize().multiplyScalar(0.9 + R() * 0.8);
     t.fly = {
       t: 0,
-      dur: 0.85 + R() * 0.35,
+      dur: 1.35 + R() * 0.4, // 천천히, 끌려가듯
       from,
       c1: from.clone().add(t.vel.clone().multiplyScalar(0.25)).add(new THREE.Vector3(0, 0, 0.9)).add(side),
       c2: to ? to.clone().add(new THREE.Vector3(side.x * 0.4, side.y * 0.4, 1.2)) : null,
@@ -419,7 +435,9 @@ export function createPieces({ scene, featured, reduced }) {
       camLocal.copy(camera.quaternion);
 
       // 스크롤이 내려가는 만큼 배지가 하나씩 정돈 자리로 끌려갑니다(범주 순서대로, 조금씩 엇갈려).
-      const target = reduced ? (p.pieces > 0.3 ? 1 : 0) : smoothstep(0.12, 0.62, p.pieces);
+      const target = reduced ? (p.pieces > 0.2 ? 1 : 0) : smoothstep(0.15, 0.4, p.pieces);
+      // 빨리 내려가 버리면 아직 날고 있는 배지를 서둘러 제자리에 앉힙니다.
+      const hurry = p.pieces > 0.62 ? 2.2 : 1;
       align = target;
       const n = tiles.length;
 
@@ -430,9 +448,9 @@ export function createPieces({ scene, featured, reduced }) {
 
       tiles.forEach((tile, i) => {
         const order = (CATEGORIES.findIndex((c) => c.id === tile.cat.id) * 8 + (i % 8)) / (CATEGORIES.length * 8);
-        const want = align > 0.02 + order * 0.9;
+        const want = align > 0.02 + order * 0.85;
         if (want !== tile.on && t >= nextLaunch) {
-          nextLaunch = t + (reduced ? 0 : 0.03);
+          nextLaunch = t + (reduced ? 0 : hurry > 1 ? 0.012 : 0.05);
           tile.on = want;
           if (reduced) {
             tile.fly = null;
@@ -443,7 +461,7 @@ export function createPieces({ scene, featured, reduced }) {
         if (tile.fly) {
           // ---- 염력 이동 ----
           const f = tile.fly;
-          f.t += dt / f.dur;
+          f.t += (dt / f.dur) * hurry;
           const u = easeIO(f.t);
           if (f.to) {
             bez(f.from, f.c1, f.c2, f.to, u, tmp);
@@ -537,7 +555,7 @@ export function createPieces({ scene, featured, reduced }) {
         // 정면은 카메라 쪽(그룹 기준으로 회전)
         tile.holder.quaternion.copy(tile.q);
         tile.holder.scale.setScalar(1 + tile.hot * 0.2);
-        tile.face.material.color.copy(tile.hue).multiplyScalar(1.05 + tile.hot * 0.4);
+        tile.face.material.color.copy(tile.hue).multiplyScalar(0.8 + tile.hot * 0.08);
 
         // 잔상 기록: 날아가는 동안만 새 자리가 쌓이고, 아니면 꼬리가 몸 쪽으로 줄어듭니다.
         const tr = tile.trail;
@@ -553,7 +571,8 @@ export function createPieces({ scene, featured, reduced }) {
       });
       sweepV.set(0, 0, 0);
 
-      // 잔상 띠를 채웁니다.
+      // 잔상 띠를 채웁니다(서둘러 날 때는 꼬리를 짧게 해 어지럽지 않게).
+      const span = SPAN / hurry;
       tiles.forEach((tile, k) => {
         const tr = tile.trail;
         const tt = tile.trailT;
@@ -562,14 +581,14 @@ export function createPieces({ scene, featured, reduced }) {
         for (let j = 0; j < TRAIL; j++) {
           // SPAN보다 오래된 점은 마지막 남은 점에 겹쳐 둡니다(보이지 않음).
           const age = t - tt[j];
-          if (age <= SPAN) last = j;
+          if (age <= span) last = j;
           const a = tr[last];
           const b = tr[Math.min(TRAIL - 1, j + 1)];
           const c = tr[Math.max(0, j - 1)];
           tmp.subVectors(c, b);
           tmp.set(-tmp.y, tmp.x, 0);
           const len = tmp.length();
-          const fall = age <= SPAN ? 1 - age / SPAN : 0;
+          const fall = age <= span ? 1 - age / span : 0;
           const wdt = B * 0.5 * (0.35 + 0.65 * fall);
           if (len > 1e-5) tmp.multiplyScalar(wdt / len);
           else tmp.set(0, 0, 0);

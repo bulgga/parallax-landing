@@ -1,23 +1,20 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
-import {
-  holoMaterial, creditFront, creditMask, cardBack, cardBackMask, cardFoil, packFront, packMask, fontsReady,
-  CARD_W, CARD_H, CARD_TEXT, TINTS, creditLayer, backLayer,
-} from '../holo.js';
+import { holoMaterial, fontsReady, CARD_W, CARD_H } from '../holo.js';
+import { packTextures, cardFrontTextures, cardBackTextures, ALL_TEXT, PACK_W, PACK_H } from '../art.js';
 import { glowSprite, ring, beam, setBeam, rng, clamp, damp } from '../util.js';
 
-// 팩 그림(public/media/pack.jpg, 1024×1820) 비율에 맞춘 크기
+// 팩 그림(코드로 그린 "FIRST LIGHT · 첫 관측") 비율에 맞춘 크기
 const PH = 3.4;
-const PW = PH * (1024 / 1820);
+const PW = PH * (PACK_W / PACK_H);
 const TEAR_Y = PH / 2 - 0.058 * PH; // 팩 위쪽 뜯는 선(이음매 바로 아래)
 const FLOOR = -PH / 2;
-const TINT_ORDER = ['rose', 'gold', 'ice'];
-const COUNT = TINT_ORDER.length;
+const COUNT = 3;
 const BIG = 1.85; // 고른 카드 크기
 // 팩 그림 위의 점(0~1 비율)을 팩 좌표로
 const texX = (u) => (u - 0.5) * PW;
 const texY = (v) => (0.5 - v) * PH;
-const CRIMP = 0.042 * PH; // 위아래 이음매 띠 높이
+const CRIMP = 0.021 * PH; // 위아래 이음매 띠 높이(그림의 38px 띠와 맞춤)
 export const SIGNUP_URL = 'https://parallax.kr';
 
 // 감쇠 스프링: 목표로 끌려가며 살짝 넘쳤다 돌아옵니다.
@@ -49,8 +46,8 @@ function pillow(y0, y1, front, center) {
     const x = pos.getX(i);
     const y = pos.getY(i);
     // 위아래 이음매에는 눌러 붙인 세로 골이 있습니다(빛을 받아 줄지어 반짝임).
-    const band = THREE.MathUtils.smoothstep(Math.abs(y), PH / 2 - CRIMP - 0.02, PH / 2 - CRIMP + 0.02);
-    const ridge = band * 0.011 * (0.5 + 0.5 * Math.cos((x / 0.055) * Math.PI * 2));
+    const band = THREE.MathUtils.smoothstep(Math.abs(y), PH / 2 - CRIMP - 0.012, PH / 2 - CRIMP + 0.012);
+    const ridge = band * 0.004 * (0.5 + 0.5 * Math.cos((x / 0.03) * Math.PI * 2));
     pos.setZ(i, bulge(x, y) * (1 - band * 0.7) + ridge);
     uv.setXY(i, x / PW + 0.5, (y + PH / 2) / PH);
   }
@@ -102,58 +99,18 @@ export function createPack({ onState, onReveal }) {
   tearLine.visible = tearSpark.visible = false;
   pack.add(tearLine, tearSpark);
 
-  // 마크의 두 고리 창으로 비치는, 팩 안에 든 카드 세 장(실제 깊이에 놓여 기울이면 창 뒤에서 어긋납니다)
-  const inside = new THREE.Group();
-  lower.add(inside);
-  const insideMats = [];
-  // 꼭짓점 구슬에서 새어 나오는 빛
+  // 팩 그림 속 별(꼭짓점)에서 새어 나오는 빛
+  const STAR_V = 520 / PACK_H;
   const leak = glowSprite('#ffffff', 0.9, 0);
-  // 그림 위쪽의 큰 별 자리
-  leak.position.set(texX(0.5), texY(0.141), bulge(0, texY(0.141)) + 0.04);
+  leak.position.set(texX(0.5), texY(STAR_V), bulge(0, texY(STAR_V)) + 0.04);
   leak.renderOrder = 9;
   pack.add(leak);
 
-  // 팩 그림을 불러와, 밝은 금박·글자일수록 무지갯빛이 강하게 도는 포일 지도를 만듭니다.
-  function loadPackArt() {
-    return new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => {
-        const tex = new THREE.Texture(img);
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = 8;
-        tex.needsUpdate = true;
-        const w = 256;
-        const h = Math.round((w * img.height) / img.width);
-        const c = document.createElement('canvas');
-        c.width = w;
-        c.height = h;
-        const g = c.getContext('2d', { willReadFrequently: true });
-        g.drawImage(img, 0, 0, w, h);
-        const d = g.getImageData(0, 0, w, h);
-        for (let i = 0; i < d.data.length; i += 4) {
-          const r = d.data[i] / 255;
-          const gg = d.data[i + 1] / 255;
-          const b = d.data[i + 2] / 255;
-          const l = 0.3 * r + 0.55 * gg + 0.15 * b;
-          const v = Math.min(1, 0.12 + l * l * 1.1) * 255;
-          d.data[i] = d.data[i + 1] = d.data[i + 2] = v;
-          d.data[i + 3] = 255;
-        }
-        g.putImageData(d, 0, 0);
-        const mask = new THREE.CanvasTexture(c);
-        mask.colorSpace = THREE.NoColorSpace;
-        resolve({ tex, mask });
-      };
-      img.onerror = () => resolve({ tex: packFront(), mask: packMask() });
-      img.src = '/media/pack.jpg';
-    });
-  }
-
-  async function buildPack() {
-    const art = await loadPackArt();
-    packMat = holoMaterial(art.tex, art.mask, { foil: 0.55, tint: '#e6e8ee', sparkle: 0.4 });
+  // 팩 그림은 코드로 그립니다: 검은 은박 위의 연주시차 그림. 색은 흰 빛이 은박에서 갈라질 때만 나옵니다.
+  function buildPack() {
+    const art = packTextures();
+    packMat = holoMaterial(art.map, art.mask, { foil: 0.8, tint: '#e9ebf0', sparkle: 0.25 });
     packMat.uniforms.uSize.value.set(PW, PH);
-    // 고리는 창이 아니라 은빛 고리로 그립니다(창 너머 무지갯빛 판은 쓰지 않습니다).
     lower.add(
       new THREE.Mesh(pillow(-PH / 2, TEAR_Y, true, lowerCenter), packMat),
       new THREE.Mesh(pillow(-PH / 2, TEAR_Y, false, lowerCenter), packMat)
@@ -164,7 +121,7 @@ export function createPack({ onState, onReveal }) {
     );
   }
 
-  // ---------- 카드 세 장: 색만 살짝 다르고 모두 $5 크레딧 ----------
+  // ---------- 카드 세 장: 뒷면의 별만 다르고 모두 $5 크레딧 ----------
   const cardGeo = new THREE.PlaneGeometry(CARD_W, CARD_H);
   // 카드 두께: 둥근 모서리 판을 얇게 밀어 내 옆면이 금속처럼 보이게 합니다.
   const THICK = 0.024;
@@ -186,42 +143,64 @@ export function createPack({ onState, onReveal }) {
     g.translate(0, 0, -THICK / 2);
     return g;
   })();
-  const cards = TINT_ORDER.map((tint, i) => {
+  const cards = [0, 1, 2].map((i) => {
     const g = new THREE.Group();
     g.visible = false;
     group.add(g);
     return {
-      g, i, tint, mat: null, backMat: null, front: null, back: null, edgeMat: null,
+      g, i, mat: null, backMat: null, front: null, back: null, edgeMat: null, sheen: null, sheenT: 9,
       px: S(), py: S(), pz: S(), ry: S(Math.PI), rx: S(), rz: S(), sc: S(0),
       tx: 0, ty: 0, tiltX: 0, tiltY: 0, flipped: false, live: false, launchAt: 0,
       slot: new THREE.Vector3(), slotRz: 0, slotSc: 1, fall: null,
     };
   });
 
+  // 뒤집힐 때 카드를 한 번 훑는 흰 빛 띠: 가장자리에서 무지개로 갈라집니다.
+  function sheenMaterial() {
+    return new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: { uK: { value: 0 }, uOp: { value: 1 } },
+      vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: /* glsl */ `
+        uniform float uK; uniform float uOp; varying vec2 vUv;
+        float rrect(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
+        float band(float x, float c, float w) { float d = (x - c) / w; return exp(-d * d); }
+        void main() {
+          vec2 p = (vUv - 0.5) * vec2(${CARD_W.toFixed(3)}, ${CARD_H.toFixed(3)});
+          float inside = 1.0 - smoothstep(-0.006, 0.0, rrect(p, vec2(${(CARD_W / 2).toFixed(3)}, ${(CARD_H / 2).toFixed(3)}), ${((26 / 400) * CARD_W).toFixed(4)}));
+          float x = vUv.x + (vUv.y - 0.5) * 0.5;
+          float c = mix(-0.55, 1.55, uK);
+          vec3 col = vec3(band(x, c - 0.04, 0.06), band(x, c, 0.06), band(x, c + 0.04, 0.06));
+          col += vec3(band(x, c, 0.016)) * 0.5;
+          gl_FragColor = vec4(col * 0.36 * sin(3.14159 * uK) * inside * uOp, 1.0);
+        }`,
+    });
+  }
+
+  let frontArt = null;
   function dressCard(c) {
     if (c.front) return;
-    const foil = cardFoil(c.tint);
-    const accent = TINTS[c.tint].accent;
-    c.mat = holoMaterial(creditFront(c.tint), creditMask(c.tint), {
-      // 카드 속 층은 기울였을 때 살짝 갈라질 만큼만: 깊고 진하면 흔들린 사진처럼 여러 겹으로 보입니다.
-      foil, tint: accent, layer: creditLayer(c.tint), depths: [0.2, 0.1], alphas: [0.06, 0.1], sparkle: 0,
-    });
-    c.backMat = holoMaterial(cardBack(c.tint), cardBackMask(c.tint), {
-      foil: foil * 0.8, tint: accent, layer: backLayer(c.tint), depths: [0.22, 0.11], alphas: [0.16, 0.3], sparkle: 0,
-    });
+    frontArt = frontArt || cardFrontTextures();
+    const back = cardBackTextures(c.i);
+    // 검은 유리판에 은빛 음각: 색은 기울일 때 은박에서 갈라지는 빛뿐입니다.
+    c.mat = holoMaterial(frontArt.map, frontArt.mask, { foil: 1.0, tint: '#ffffff', sparkle: 0 });
+    c.backMat = holoMaterial(back.map, back.mask, { foil: 0.9, tint: '#ffffff', sparkle: 0 });
     c.front = new THREE.Mesh(cardGeo, c.mat);
     c.front.position.z = THICK / 2 + 0.002;
     c.back = new THREE.Mesh(cardGeo, c.backMat);
     c.back.rotation.y = Math.PI;
     c.back.position.z = -THICK / 2 - 0.002;
     c.front.userData.card = c.back.userData.card = c;
-    const capMat = new THREE.MeshBasicMaterial({ color: '#07080b', transparent: true });
-    c.edgeMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(accent).multiplyScalar(0.8), metalness: 1, roughness: 0.32, transparent: true,
-    });
+    c.sheen = new THREE.Mesh(cardGeo, sheenMaterial());
+    c.sheen.position.z = THICK / 2 + 0.006;
+    c.sheen.visible = false;
+    const capMat = new THREE.MeshBasicMaterial({ color: '#07070a', transparent: true });
+    c.edgeMat = new THREE.MeshStandardMaterial({ color: '#c9c9cf', metalness: 1, roughness: 0.3, transparent: true });
     c.edge = new THREE.Mesh(edgeGeo, [capMat, c.edgeMat]);
     c.capMat = capMat;
-    c.g.add(c.edge, c.front, c.back);
+    c.g.add(c.edge, c.front, c.back, c.sheen);
   }
 
   // ---------- 빛 효과 ----------
@@ -263,45 +242,6 @@ export function createPack({ onState, onReveal }) {
     });
   }
 
-  // 팩 위의 별 하나에서 내려오는 별빛 줄기와 그 속을 떠도는 별 부스러기
-  const beamMat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    uniforms: { uOp: { value: 0 } },
-    vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: /* glsl */ `
-      uniform float uOp;
-      varying vec2 vUv;
-      void main() {
-        // 위 끝(별)에서 가늘게 시작해 아래로 넓게 퍼지며 옅어집니다.
-        float hw = mix(0.5, 0.0, vUv.y);
-        float x = abs(vUv.x - 0.5);
-        float side = 1.0 - smoothstep(hw * 0.1, hw + 0.004, x);
-        side *= side;
-        // 별 바로 밑은 옅게(기둥처럼 보이지 않게), 팩 근처에서 가장 넓고 고르게
-        float len = smoothstep(0.0, 0.45, vUv.y) * smoothstep(1.0, 0.7, vUv.y);
-        gl_FragColor = vec4(vec3(1.0), side * len * uOp);
-      }
-    `,
-  });
-  const STAR_Y = 3.4;
-  const spot = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 6.4), beamMat);
-  spot.position.set(0, STAR_Y - 3.2, -1.3);
-  const beacon = glowSprite('#ffffff', 0.28, 0);
-  const beaconHalo = glowSprite('#ffffff', 1.6, 0);
-  beacon.position.set(0, STAR_Y, -1.25);
-  beaconHalo.position.copy(beacon.position);
-  beacon.renderOrder = beaconHalo.renderOrder = -5;
-  group.add(beacon, beaconHalo);
-  spot.renderOrder = -6;
-  group.add(spot);
-  const dust = Array.from({ length: 46 }, () => {
-    const s = glowSprite('#ffffff', 0.03 + r() * 0.035, 0);
-    s.renderOrder = -4;
-    group.add(s);
-    return { s, x: (r() - 0.5) * 2.6, y: -2 + r() * 5, z: -1 + r() * 2.2, ph: r() * 6.28, sp: -(0.03 + r() * 0.06), a: 0.25 + r() * 0.55 };
-  });
   let glintAt = 2;
 
   // ---------- 개봉 연출 ----------
@@ -330,31 +270,6 @@ export function createPack({ onState, onReveal }) {
   pillar.visible = false;
   group.add(pillar);
   let pillarT = 9;
-  // 고른 카드 뒤에서 도는 빛살: 뒤집히는 순간 터졌다가 은은하게 남습니다.
-  const raysMat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    uniforms: { uOp: { value: 0 }, uRot: { value: 0 } },
-    vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: /* glsl */ `
-      uniform float uOp; uniform float uRot; varying vec2 vUv;
-      void main() {
-        vec2 p = vUv - 0.5;
-        float r = length(p) * 2.0;
-        float a = atan(p.y, p.x) + uRot;
-        float rays = pow(max(0.0, sin(a * 9.0)), 6.0) * 0.8 + pow(max(0.0, sin(a * 14.0 + 1.3)), 14.0) * 0.5;
-        float fall = smoothstep(1.0, 0.15, r) * smoothstep(0.0, 0.12, r);
-        float glow = exp(-r * r * 9.0) * 0.35;
-        gl_FragColor = vec4(vec3(1.0), (rays * fall + glow) * uOp);
-      }`,
-  });
-  const rays = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), raysMat);
-  rays.renderOrder = -2;
-  rays.visible = false;
-  group.add(rays);
-  let raysOp = 0;
-  let revealT = 9;
   let sprayAt = 0;
 
   // ---------- 상태 ----------
@@ -388,8 +303,8 @@ export function createPack({ onState, onReveal }) {
   async function prepare() {
     if (ready || building) return;
     building = true;
-    await fontsReady(CARD_TEXT);
-    await buildPack();
+    await fontsReady(ALL_TEXT);
+    buildPack();
     cards.forEach((c) => dressCard(c));
     ready = true;
     building = false;
@@ -411,7 +326,6 @@ export function createPack({ onState, onReveal }) {
     packBody.collisionResponse = true;
     if (packBody.world) world.removeBody(packBody);
     pack.visible = true;
-    inside.visible = true;
     appear = 0;
     tear = 0;
     tearAuto = false;
@@ -422,6 +336,8 @@ export function createPack({ onState, onReveal }) {
       c.live = false;
       c.flipped = false;
       c.fall = null;
+      c.sheenT = 9;
+      if (c.sheen) c.sheen.visible = false;
     });
     setState('sealed');
   }
@@ -441,8 +357,6 @@ export function createPack({ onState, onReveal }) {
   function open() {
     setState('open');
     openT = 0;
-    // 창으로 비치던 카드는 진짜 카드가 솟아오르며 자리를 넘깁니다.
-    inside.visible = false;
     tearLine.visible = tearSpark.visible = tearGlow.visible = false;
     // 뜯긴 윗조각을 장면으로 옮겨 물리로 날려 보냅니다.
     group.attach(strip);
@@ -463,26 +377,27 @@ export function createPack({ onState, onReveal }) {
     pillarT = 0;
     tearGlow.visible = false;
     layoutSlots();
-    // 가운데 → 왼쪽 → 오른쪽 순으로 솟아오릅니다.
-    [1, 0, 2].forEach((ci, n) => {
-      cards[ci].launchAt = 0.28 + n * 0.16;
+    // 세 장이 한 묶음으로 팩 입구에서 올라온 뒤 부채꼴로 펼쳐집니다(실제 팩에서 카드를 꺼내듯).
+    cards.forEach((c) => {
+      c.launchAt = 0.12;
     });
   }
 
   function launch(c) {
+    const k = c.i - 1;
     c.live = true;
     c.g.visible = true;
-    c.px.x = (r() - 0.5) * 0.3;
-    c.py.x = TEAR_Y - 0.6;
-    c.pz.x = 0;
+    c.px.x = k * 0.02;
+    c.py.x = 0.2;
+    c.pz.x = k * 0.012;
     c.px.v = 0;
-    c.py.v = 7 + r() * 2;
-    c.pz.v = 1.5;
-    c.ry.x = Math.PI + (r() - 0.5) * 0.4;
-    c.ry.v = (r() - 0.5) * 6;
-    c.rz.x = (r() - 0.5) * 0.4;
+    c.py.v = 0;
+    c.pz.v = 0;
+    c.ry.x = Math.PI;
+    c.ry.v = 0;
+    c.rz.x = 0;
     c.rx.x = 0;
-    c.sc.x = 0.5;
+    c.sc.x = c.slotSc * 0.88;
     c.sc.v = 0;
   }
 
@@ -594,34 +509,11 @@ export function createPack({ onState, onReveal }) {
         packMat.uniforms.uTime.value = t;
         packMat.uniforms.uTilt.value.set(pack.rotation.y * 0.8 + pointer.x * 0.2 + glint, pack.rotation.x * 0.8 + pointer.y * 0.2 - glint * 0.4);
         packMat.uniforms.uOpacity.value = w.pack * ap;
-        for (const m of insideMats) {
-          m.uniforms.uTime.value = t;
-          m.uniforms.uTilt.value.copy(packMat.uniforms.uTilt.value).multiplyScalar(1.4);
-          m.uniforms.uOpacity.value = w.pack * ap;
-        }
       }
-      // 꼭짓점의 새는 빛: 숨 쉬듯 은은하다가, 뜯기 시작하면 틈으로 강해집니다.
+      // 팩 그림 속 별의 빛: 숨 쉬듯 은은하다가, 뜯기 시작하면 강해집니다.
       const breathe = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(t * 1.7);
-      leak.material.opacity = sealed ? (0.18 + 0.1 * breathe + Math.min(1, tear) * 0.5) * w.pack * ap : 0;
-      leak.scale.setScalar(0.75 + 0.15 * breathe + Math.min(1, tear) * 0.9);
-      // 스포트라이트와 먼지
-      const lit = w.pack * (state === 'done' ? 0.55 : 1);
-      // 세로 화면에서는 별이 머리말 밑에 숨으므로 별빛 줄기를 쓰지 않습니다(부스러기만 남김).
-      const sky = portrait ? 0 : 1;
-      beamMat.uniforms.uOp.value = 0.06 * lit * sky;
-      const twk = reducedMotion ? 1 : 0.85 + 0.15 * Math.sin(t * 2.3) * Math.sin(t * 0.9);
-      beacon.material.opacity = 0.95 * lit * twk * sky;
-      beaconHalo.material.opacity = 0.22 * lit * twk * sky;
-      dust.forEach((d) => {
-        if (!reducedMotion) {
-          d.y += d.sp * dt;
-          d.x += Math.sin(t * 0.3 + d.ph) * 0.03 * dt;
-          if (d.y < -2.2) d.y = STAR_Y - 0.2;
-        }
-        const inBeam = 1 - clamp(Math.abs(d.x) / Math.max(0.05, 0.15 + (STAR_Y - d.y) * 0.22));
-        d.s.position.set(d.x, d.y, d.z);
-        d.s.material.opacity = d.a * inBeam * lit * (0.5 + 0.5 * Math.sin(t * 0.8 + d.ph));
-      });
+      leak.material.opacity = sealed ? (0.08 + 0.07 * breathe + Math.min(1, tear) * 0.22) * w.pack * ap : 0;
+      leak.scale.setScalar(0.6 + 0.12 * breathe + Math.min(1, tear) * 0.35);
 
       // 뜯기
       if (state === 'sealed') {
@@ -705,19 +597,6 @@ export function createPack({ onState, onReveal }) {
         pillarMat.uniforms.uW.value = 0.5 + 0.5 * (1 - pk);
         pillar.scale.set(1, 0.4 + 0.6 * Math.min(1, pk * 4), 1);
       }
-      // 고른 카드 뒤 빛살
-      revealT += dt;
-      const wantRays = state === 'done' || (state === 'pick' && chosen && chosen.flipped) ? 0.16 : 0;
-      raysOp += (wantRays - raysOp) * damp(2, dt);
-      const pop = revealT < 1.4 ? Math.exp(-revealT * 2.2) * 0.9 : 0;
-      rays.visible = !!chosen && raysOp + pop > 0.003;
-      if (rays.visible) {
-        rays.position.set(chosen.px.x, chosen.py.x, chosen.pz.x - 0.5);
-        rays.scale.setScalar((portrait ? 0.75 : 1) * (1 + pop * 0.3));
-        raysMat.uniforms.uRot.value = reducedMotion ? 0 : t * 0.12;
-        raysMat.uniforms.uOp.value = (raysOp + pop) * w.pack;
-      }
-
       // 카드
       let allLanded = true;
       if (state === 'pick' || state === 'done') pickT += dt;
@@ -757,17 +636,19 @@ export function createPack({ onState, onReveal }) {
             hop = ph > 0 && ph < 0.5 ? Math.sin((ph / 0.5) * Math.PI) * 0.12 : 0;
           }
           const lift = isHover ? 1 : 0;
-          const tx = isChosen ? 0 : c.slot.x;
-          const ty = isChosen ? (portrait ? 0.3 : 0.08) : c.slot.y + hop + lift * 0.14;
-          const tz = isChosen ? 0.7 : c.slot.z + lift * 0.4;
-          const tsc = isChosen ? (portrait ? 1.7 : BIG) : c.slotSc * (1 + lift * 0.05);
+          // 팩에서 막 나올 때는 세 장이 한 묶음으로(살짝 어긋난 채) 올라옵니다.
+          const stacked = state === 'open' && openT < 0.8;
+          const kk = c.i - 1;
+          const tx = isChosen ? 0 : stacked ? kk * 0.07 : c.slot.x;
+          const ty = isChosen ? (portrait ? 0.3 : 0.08) : stacked ? c.slot.y + (portrait ? 0.7 : 1.0) : c.slot.y + hop + lift * 0.14;
+          const tz = isChosen ? 0.7 : stacked ? 0.3 + kk * 0.03 : c.slot.z + lift * 0.4;
+          const tsc = isChosen ? (portrait ? 1.7 : BIG) : stacked ? c.slotSc * 0.88 : c.slotSc * (1 + lift * 0.05);
           spring(c.px, tx, isChosen ? 40 : 55, 10, dt);
           spring(c.py, ty, isChosen ? 40 : 55, 10, dt);
           spring(c.pz, tz, 50, 10, dt);
           if (isChosen && !c.flipped && pickT > 0.5) {
             c.flipped = true;
-            revealT = 0;
-            burst(tmpV.set(c.px.x, c.py.x, c.pz.x + 0.3), 1.4);
+            c.sheenT = 0;
           }
           // 뒤집히기 직전, 고른 카드가 힘을 모으듯 떨립니다.
           if (isChosen && !c.flipped && !reducedMotion) {
@@ -777,9 +658,9 @@ export function createPack({ onState, onReveal }) {
           }
           spring(c.ry, (c.flipped ? 0 : Math.PI) + c.tiltY, c.flipped ? 60 : 70, 8, dt);
           spring(c.rx, 0, 60, 10, dt);
-          spring(c.rz, isChosen ? (state === 'done' && !reducedMotion ? Math.sin(t * 0.7) * 0.025 : 0) : c.slotRz - hop * 0.15, 60, 9, dt);
+          spring(c.rz, isChosen ? (state === 'done' && !reducedMotion ? Math.sin(t * 0.7) * 0.025 : 0) : stacked ? -kk * 0.025 : c.slotRz - hop * 0.15, 60, 9, dt);
           spring(c.sc, tsc, 70, 11, dt);
-          if (Math.abs(c.py.x - c.slot.y) > 0.15 && !isChosen) allLanded = false;
+          if ((stacked || Math.abs(c.py.x - c.slot.y) > 0.15 || Math.abs(c.px.x - c.slot.x) > 0.1) && !isChosen) allLanded = false;
         }
         c.g.position.set(c.px.x, c.py.x, c.pz.x);
         c.g.rotation.set(c.tiltX + c.rx.x, c.ry.x, c.rz.x);
@@ -789,7 +670,14 @@ export function createPack({ onState, onReveal }) {
           m.uniforms.uOpacity.value = w.pack;
         }
         c.edgeMat.opacity = c.capMat.opacity = w.pack;
-        const tilt = (m, sx) => m.uniforms.uTilt.value.set(sx * (Math.sin(c.ry.x) * 0.6 + c.tiltY) + pointer.x * 0.35, c.tiltX + pointer.y * 0.35);
+        // 뒤집힌 직후 빛 띠가 한 번 훑고 지나가며, 그동안 은박의 무지갯빛도 함께 흐릅니다.
+        c.sheenT += dt;
+        const sk = clamp((c.sheenT - 0.12) / 0.95);
+        c.sheen.visible = c.flipped && !reducedMotion && sk > 0 && sk < 1;
+        c.sheen.material.uniforms.uK.value = sk;
+        c.sheen.material.uniforms.uOp.value = w.pack;
+        const sweep = c.sheen.visible ? (sk - 0.5) * 2.2 : 0;
+        const tilt = (m, sx) => m.uniforms.uTilt.value.set(sx * (Math.sin(c.ry.x) * 0.6 + c.tiltY) + pointer.x * 0.35 + sweep, c.tiltX + pointer.y * 0.35 - sweep * 0.3);
         tilt(c.mat, 1);
         tilt(c.backMat, -1);
       });
