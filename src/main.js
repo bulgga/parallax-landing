@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import './style.css';
 import { createBackdrop } from './backdrop.js';
 import { createStars } from './stars.js';
 import { createLogo } from './acts/logo.js';
@@ -15,6 +16,10 @@ import { AfterimagePass } from 'three/addons/postprocessing/AfterimagePass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { LABELS, clamp, smooth, damp } from './util.js';
+
+// 새로 고침해도 항상 맨 위, 인트로부터 시작합니다.
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+scrollTo(0, 0);
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const coarse = matchMedia('(hover: none) and (pointer: coarse)').matches;
@@ -155,6 +160,7 @@ const ending = createEnding({ scene, pack, logo, reduced });
 acts[0].camera.fitH = logo.fitH;
 acts[0].camera.fitWP = logo.fitWP;
 acts[acts.length - 1].camera.fitH = logo.fitH + 0.7;
+document.body.classList.toggle('intro', !logo.intro.ui);
 // 스크롤·클릭·키 입력이 있으면 인트로를 빨리 감습니다.
 for (const ev of ['wheel', 'keydown', 'touchmove']) addEventListener(ev, () => logo.skip(), { passive: true });
 // 셰이더를 미리 컴파일해 로고가 굳는 순간 끊기지 않게 합니다.
@@ -194,17 +200,10 @@ const stepState = {};
 function updateSteps() {
   for (const [id, list] of Object.entries(steps)) {
     if (!list.length) continue;
-    if (id === 'flow' && sections.flow.classList.contains('stills')) {
-      delete stepState.flow;
-      continue;
-    }
     const idx = Math.min(list.length - 1, Math.floor(P[id] * list.length * 0.999));
     if (stepState[id] === idx) continue;
     stepState[id] = idx;
-    list.forEach((el, i) => {
-      el.classList.toggle('on', i === idx);
-      el.inert = i !== idx;
-    });
+    list.forEach((el, i) => el.classList.toggle('on', i === idx));
     sections[id].dataset.step = idx;
   }
 }
@@ -464,7 +463,7 @@ const dots = [...document.querySelectorAll('.dots button')];
 dots.forEach((d) =>
   d.addEventListener('click', () => {
     const el = sections[d.dataset.go];
-    const target = el.offsetTop + (d.dataset.go === 'hero' || el.classList.contains('stills') ? 0 : innerHeight * 0.35);
+    const target = el.offsetTop + (d.dataset.go === 'hero' ? 0 : innerHeight * 0.35);
     scrollTo({ top: target, behavior: reduced ? 'auto' : 'smooth' });
   })
 );
@@ -472,7 +471,7 @@ document.querySelectorAll('[data-jump]').forEach((a) =>
   a.addEventListener('click', (e) => {
     e.preventDefault();
     const el = sections[a.dataset.jump];
-    scrollTo({ top: el.offsetTop + (el.classList.contains('stills') ? 0 : innerHeight * 0.35), behavior: reduced ? 'auto' : 'smooth' });
+    scrollTo({ top: el.offsetTop + innerHeight * 0.35, behavior: reduced ? 'auto' : 'smooth' });
   })
 );
 document.querySelector('.brand').addEventListener('click', (e) => {
@@ -513,6 +512,7 @@ function tick(now) {
   ctx.pointer.y = pointer.sy;
   logo.update(ctx);
   if (logo.intro.active && scrollY > 40) logo.finish();
+  document.body.classList.toggle('intro', !logo.intro.ui);
   afterimage.enabled = logo.intro.afterimage > 0.01;
   afterimage.uniforms.damp.value = logo.intro.afterimage;
   scene.environmentRotation.y = pointer.sx * 0.06;
@@ -546,28 +546,10 @@ function tick(now) {
   updateLabels();
 }
 function frame(now) {
-  frameId = 0;
-  if (document.hidden || covered) return;
   tick(now);
-  frameId = requestAnimationFrame(frame);
+  requestAnimationFrame(frame);
 }
-let frameId = 0;
-let covered = false;
-const apps = document.querySelector('#apps');
-function checkVisibility() {
-  const bounds = sections.flow.getBoundingClientRect();
-  covered = (sections.flow.classList.contains('stills') && bounds.top <= 1 && bounds.bottom >= innerHeight - 1)
-    || apps.getBoundingClientRect().top < -innerHeight * 0.18;
-  if (!covered && !document.hidden && !frameId) {
-    last = performance.now();
-    frameId = requestAnimationFrame(frame);
-  }
-}
-addEventListener('scroll', checkVisibility, { passive: true });
-addEventListener('resize', checkVisibility);
-document.addEventListener('visibilitychange', checkVisibility);
-new ResizeObserver(checkVisibility).observe(sections.flow);
-checkVisibility();
+requestAnimationFrame(frame);
 
 // 개발 중 화면 검수용: 패널이 가려져 프레임이 멈춰도 원하는 만큼 장면을 진행합니다.
 if (import.meta.env.DEV) {

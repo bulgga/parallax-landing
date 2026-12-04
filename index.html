@@ -20,14 +20,16 @@
     <meta name="twitter:image" content="https://vantage-points.parallax.kr/og.png" />
     <meta name="theme-color" content="#050506" />
     <style>
+      /* 스크립트가 뜨기 전에는 아무것도 보이지 않게: 어둠에서 로고가 그려지며 사이트가 시작됩니다. */
       html, body { background: #050506; margin: 0; }
+      body.intro .top, body.intro .dots, body.intro main, body.intro #labels { opacity: 0; pointer-events: none; }
     </style>
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" href="/icon-64.png" type="image/png" sizes="64x64" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="preload" href="/fonts/vantage-ko.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
   </head>
-  <body class="static-site">
+  <body class="intro">
     <canvas id="scene" aria-hidden="true"></canvas>
     <div class="grain" aria-hidden="true"></div>
     <div id="labels" aria-hidden="true"></div>
@@ -57,7 +59,7 @@
           <div class="panel panel-center">
             <p class="kicker"><i aria-hidden="true"></i><b>01</b><span>여러 AI가 서로의 답을 확인하는 곳</span></p>
             <h1><span class="grad">하나의 진실,</span> <span class="grad dim">여러 개의 시선.</span></h1>
-            <p class="lead">여러 AI의 답을 비교하고, 회의 일정부터 웹사이트까지 한 계정에서 만드세요.</p>
+            <p class="lead">묻고, 만들고, 내보내는 AI 서비스 서른여덟 개를 계정 하나로.</p>
             <div class="cta-row hero-row">
               <a class="solid light" href="https://parallax.kr" target="_blank" rel="noopener">Parallax 시작하기 <span aria-hidden="true">→</span></a>
               <a class="ghost" href="#flow" data-jump="flow">서비스 둘러보기</a>
@@ -67,10 +69,9 @@
         </div>
       </section>
 
-      <section id="flow" class="act show stills" data-act="flow" style="--h: 540vh">
+      <section id="flow" class="act show" data-act="flow" style="--h: 540vh">
         <div class="stage">
           <div class="panel show-panel">
-            <div class="service-switch" role="group" aria-label="대표 서비스 선택" hidden></div>
             <div class="steps">
               <div class="step" style="--hue: #e4e5e9">
                 <p class="eyebrow"><i></i>02 · 맡기기<small>Parallax Chat</small></p>
@@ -104,7 +105,6 @@
       <section id="pieces" class="act" data-act="pieces" style="--h: 330vh">
         <div class="stage">
           <div class="panel panel-center pieces-panel">
-            <h2 class="directory-fallback-title">서비스 34개 둘러보기</h2>
             <p class="eyebrow">06 · 나머지 서른넷</p>
             <div class="steps">
               <div class="step">
@@ -116,11 +116,7 @@
                 <p class="lead">서른네 개 모두 계정 하나, 크레딧 지갑 하나로 이어집니다. <span class="only-fine">배지를 누르면 그 서비스가 새 탭에서 열립니다.</span><span class="only-touch">배지를 누르면 설명이, 한 번 더 누르면 그 서비스가 열립니다.</span></p>
               </div>
             </div>
-            <div class="piece-actions">
-              <button class="ghost" type="button" id="browse-services" aria-haspopup="dialog" hidden>이름으로 보기</button>
-              <a class="ghost piece-next" href="#pack" data-jump="pack">가입 선물 보기 ↓</a>
-            </div>
-            <noscript><a class="ghost" href="https://parallax.kr/en/about">서비스 목록 보기 ↗</a></noscript>
+            <a class="ghost piece-next" href="#pack" data-jump="pack">마지막 선물 받으러 가기 ↓</a>
           </div>
         </div>
       </section>
@@ -199,12 +195,6 @@
     </main>
     <a id="card-link" class="card-link" href="https://parallax.kr" target="_blank" rel="noopener" tabindex="-1" hidden>무료 가입하기 — $5 크레딧 받기</a>
 
-    <dialog id="service-directory" aria-labelledby="directory-title">
-      <div class="directory-inner">
-        <header><h2 id="directory-title">서비스 34개</h2><form method="dialog"><button aria-label="서비스 목록 닫기" autofocus>닫기</button></form></header>
-        <div class="directory-groups"></div>
-      </div>
-    </dialog>
-    <script type="module" src="/src/landing.js"></script>
+    <script type="module" src="/src/main.js"></script>
   </body>
 </html>

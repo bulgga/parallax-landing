@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 // 시안용 그림: 팩 앞면, 카드 앞·뒷면, 로고 판의 재질 지도. 모두 코드로 그립니다.
-const FONT = '"Vantage Sans", system-ui, sans-serif';
+const FONT = '"Pretendard Variable", Pretendard, system-ui, sans-serif';
 
 function canvasTex(w, h, draw, color = true) {
   const c = document.createElement('canvas');
