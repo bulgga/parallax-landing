@@ -3,6 +3,7 @@ import * as CANNON from 'cannon-es';
 import { holoMaterial, fontsReady, CARD_W, CARD_H } from '../holo.js';
 import { packTextures, cardFrontTextures, cardBackTextures, ALL_TEXT, PACK_W, PACK_H } from '../art.js';
 import { glowSprite, ring, beam, setBeam, rng, clamp, damp } from '../util.js';
+import { createGlints, createDust, createConfetti } from './burst.js';
 
 // 팩 그림(코드로 그린 "FIRST LIGHT · 첫 관측") 비율에 맞춘 크기
 const PH = 3.4;
@@ -106,6 +107,22 @@ export function createPack({ onState, onReveal }) {
   leak.position.set(texX(0.5), texY(STAR_V), bulge(0, texY(STAR_V)) + 0.04);
   leak.renderOrder = 9;
   pack.add(leak);
+
+  // 팩 위 반짝임: 큰 마크의 꼭짓점·고리, 모서리 장식, 제목, 먼 별 위에서 가끔 별빛이 맺힙니다.
+  const glintSpots = (() => {
+    const u = 1129;
+    const at = (x, y, jx = 0, jy = 0) => ({ x: texX(x / PACK_W), y: texY(y / PACK_H), z: bulge(texX(x / PACK_W), texY(y / PACK_H)) + 0.05, jx, jy });
+    const sx = PACK_W / 2;
+    return [
+      at(sx, 520), at(sx, 520),
+      at(sx - 0.232 * u, 520 + 0.432 * u), at(sx + 0.232 * u, 520 + 0.432 * u),
+      at(46, 136), at(PACK_W - 46, 136), at(46, PACK_H - 126), at(PACK_W - 46, PACK_H - 126),
+      at(sx, 1300, PW * 0.6, 0.1), at(sx, 1300, PW * 0.6, 0.1),
+      at(sx, 1196), at(sx - 262, 330), at(sx + 262, 330),
+      at(sx, 900, PW * 0.8, PH * 0.6),
+    ];
+  })();
+  const glints = createGlints(pack, glintSpots, { count: 5, size: 0.42 });
 
   // 팩 그림은 코드로 그립니다: 검은 은박 위의 연주시차 그림. 색은 흰 빛이 은박에서 갈라질 때만 나옵니다.
   function buildPack() {
@@ -230,6 +247,10 @@ export function createPack({ onState, onReveal }) {
     group.add(s);
     return { s, v: new THREE.Vector3(), life: 0 };
   });
+  // 개봉할 때 팩이 부서지는 가루와 축포 꽃가루
+  const dust = createDust(group);
+  const confetti = createConfetti(group);
+  const tmpM = new THREE.Matrix4();
   let flashT = 9;
   const flashAt = new THREE.Vector3();
   function burst(at, power = 1) {
@@ -298,7 +319,6 @@ export function createPack({ onState, onReveal }) {
   let packSize = 1.5;
   let packTiltY = 0;
   const tmpV = new THREE.Vector3();
-  const tmpQ = new THREE.Quaternion();
 
   function setState(s) {
     state = s;
@@ -331,6 +351,8 @@ export function createPack({ onState, onReveal }) {
     packBody.collisionResponse = true;
     if (packBody.world) world.removeBody(packBody);
     pack.visible = true;
+    dust.reset();
+    confetti.reset();
     appear = 0;
     tear = 0;
     tearAuto = false;
@@ -365,28 +387,25 @@ export function createPack({ onState, onReveal }) {
     setState('open');
     openT = 0;
     tearLine.visible = tearSpark.visible = tearGlow.visible = false;
-    // 뜯긴 윗조각을 장면으로 옮겨 물리로 날려 보냅니다.
-    group.attach(strip);
-    strip.getWorldPosition(tmpV);
-    group.worldToLocal(tmpV);
-    stripBody.position.set(tmpV.x, tmpV.y, tmpV.z);
-    strip.getWorldQuaternion(tmpQ);
-    stripBody.quaternion.set(tmpQ.x, tmpQ.y, tmpQ.z, tmpQ.w);
-    const side = r() > 0.5 ? 1 : -1;
-    stripBody.velocity.set(side * (2.5 + r() * 1.5), 7.5, 2.5);
-    stripBody.angularVelocity.set((r() - 0.5) * 7, (r() - 0.5) * 5, -side * (5 + r() * 4));
-    world.addBody(stripBody);
-    if (!packBody.world) world.addBody(packBody);
+    glints.hide();
+    // 다 뜯기는 순간 팩이 통째로 가루가 되어 사방으로 팡 흩어지고, 위로는 꽃가루가 터져 오릅니다.
+    group.updateMatrixWorld(true);
+    tmpM.copy(group.matrixWorld).invert().multiply(pack.matrixWorld);
     pack.getWorldPosition(tmpV);
     group.worldToLocal(tmpV);
-    burst(tmpV.add(new THREE.Vector3(0, TEAR_Y * packSize, 0.25)), 1.1);
-    pillar.position.set(tmpV.x, tmpV.y - 0.1, 0.1);
-    pillarT = 0;
-    tearGlow.visible = false;
+    const center = tmpV.clone();
+    pack.visible = false;
+    if (!reducedMotion) {
+      dust.fire({ toLocal: tmpM, w: PW, h: PH, img: packArt, surf: bulge, center: center.clone().add(new THREE.Vector3(0, PH * 0.12 * packSize, 0)), tearY: TEAR_Y });
+      confetti.fire(center.clone().add(new THREE.Vector3(0, PH * 0.2 * packSize, 0.3)), 1);
+    }
+    burst(center.clone().add(new THREE.Vector3(0, 0, 0.3)), 1.3);
+    pillar.position.set(center.x, center.y - 0.1, 0.1);
+    pillarT = 0.25; // 빛기둥은 짧게만(가루가 주인공)
     layoutSlots();
     // 세 장이 한 묶음으로 팩 입구에서 올라온 뒤 부채꼴로 펼쳐집니다(실제 팩에서 카드를 꺼내듯).
     cards.forEach((c) => {
-      c.launchAt = 0.12;
+      c.launchAt = 0.24; // 팡 터진 직후, 흩어지는 가루 속에서 카드가 떠오릅니다.
     });
   }
 
@@ -525,12 +544,10 @@ export function createPack({ onState, onReveal }) {
         packMat.uniforms.uTilt.value.set(pack.rotation.y * 0.8 + pointer.x * 0.2 + glint, pack.rotation.x * 0.8 + pointer.y * 0.2 - glint * 0.4);
         packMat.uniforms.uOpacity.value = w.pack * ap;
       }
-      // 팩 그림 속 별의 빛: 숨 쉬듯 은은하다가, 뜯기 시작하면 강해집니다.
-      const breathe = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(t * 1.7);
+      // 팩 그림 속 별의 빛
       // 가만히 있을 때는 끄고(뿌옇게 보임), 뜯기 시작하면 틈에서 빛이 샙니다.
       leak.material.opacity = sealed ? Math.min(1, tear) * 0.3 * w.pack * ap : 0;
-      void breathe;
-      leak.scale.setScalar(0.6 + 0.12 * breathe + Math.min(1, tear) * 0.35);
+      leak.scale.setScalar(0.6 + Math.min(1, tear) * 0.35);
 
       // 뜯기
       if (state === 'sealed') {
@@ -586,13 +603,19 @@ export function createPack({ onState, onReveal }) {
         if (packBody.world) world.removeBody(packBody);
       }
 
+      glints.update(t, dt, sealed && !dragging && !tearAuto && tear < 0.01 && !reducedMotion ? w.pack * ap : 0);
+      dust.update(dt, w.pack, innerHeight * Math.min(devicePixelRatio, 1.5));
+      confetti.update(dt, w.pack);
+
       // 빛
       flashT += dt;
-      const fl = Math.max(0, 1 - flashT / 0.7);
-      flash.material.opacity = fl * fl;
-      flash.scale.setScalar(1 + (1 - fl) * 7);
-      shock.material.opacity = fl * fl * 0.7;
-      shock.scale.setScalar(0.4 + (1 - fl) * 3.2);
+      // 번쩍임은 짧고 작게(넓게 퍼지면 화면이 뿌옇게 됨), 충격파 고리는 또렷하게 멀리 퍼집니다.
+      const fl = Math.max(0, 1 - flashT / 0.35);
+      flash.material.opacity = fl * fl * 0.85;
+      flash.scale.setScalar(1 + (1 - fl) * 3.5);
+      const sk = Math.max(0, 1 - flashT / 0.8);
+      shock.material.opacity = sk * sk * 0.9;
+      shock.scale.setScalar(0.4 + (1 - sk) * 5.5);
       shock.quaternion.copy(camera.quaternion);
       sparks.forEach((p) => {
         if (p.life <= 0) {
