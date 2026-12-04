@@ -579,6 +579,8 @@ export function createPieces({ scene, featured, reduced }) {
         const tt = tile.trailT;
         const on = tile.trailOn;
         let last = 0;
+        let px = 0;
+        let py = 0;
         for (let j = 0; j < TRAIL; j++) {
           // SPAN보다 오래된 점은 마지막 남은 점에 겹쳐 둡니다(보이지 않음).
           const age = t - tt[j];
@@ -588,11 +590,21 @@ export function createPieces({ scene, featured, reduced }) {
           const c = tr[Math.max(0, j - 1)];
           tmp.subVectors(c, b);
           tmp.set(-tmp.y, tmp.x, 0);
-          const len = tmp.length();
+          let len = tmp.length();
           const fall = age <= span ? 1 - age / span : 0;
           const wdt = B * 0.5 * (0.35 + 0.65 * fall);
-          if (len > 1e-5) tmp.multiplyScalar(wdt / len);
-          else tmp.set(0, 0, 0);
+          // 이웃 점이 거의 겹치면 방향이 매 프레임 제멋대로 튀어 띠가 뒤집히며 깜빡입니다.
+          // 그때는 앞 마디의 방향을 그대로 쓰고, 방향이 반대로 뒤집히지 않게 맞춥니다.
+          if (len < B * 0.02) {
+            tmp.set(px, py, 0);
+            len = Math.hypot(px, py);
+          } else if (tmp.x * px + tmp.y * py < 0) tmp.negate();
+          if (len > 1e-6) {
+            tmp.multiplyScalar(1 / len);
+            px = tmp.x;
+            py = tmp.y;
+            tmp.multiplyScalar(wdt);
+          } else tmp.set(0, 0, 0);
           const v = (k * TRAIL + j) * 2;
           tPos[v * 3] = a.x + tmp.x;
           tPos[v * 3 + 1] = a.y + tmp.y;
